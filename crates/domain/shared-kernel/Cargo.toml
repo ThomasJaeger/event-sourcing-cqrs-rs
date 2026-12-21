@@ -1,0 +1,19 @@
+[package]
+name = "shared-kernel"
+description = "Value objects shared by the Sales and Billing contexts: Money, Currency, Address, and the input rules every command shares."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kernel.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

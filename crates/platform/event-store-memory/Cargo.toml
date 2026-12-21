@@ -1,0 +1,19 @@
+[package]
+name = "event-store-memory"
+description = "An in-memory EventStore behind the same contract as the durable adapters, for tests and demos."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kernel.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+event-store-contract.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

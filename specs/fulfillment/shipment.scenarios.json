@@ -1,0 +1,433 @@
+{
+  "aggregate": "Shipment",
+  "defaults": { "now": "2026-03-14T10:00:00Z", "source": "Api" },
+  "invariants": [
+    { "id": "shipment_scheduled_once", "rule": "A shipment id can be scheduled only once." },
+    { "id": "shipment_must_exist", "rule": "Every command except ScheduleShipment needs a shipment that has already been scheduled." },
+    { "id": "ids_not_empty", "rule": "Shipment, order, and shipment line ids must not be the nil UUID." },
+    { "id": "required_text_present", "rule": "Required text must contain a character other than whitespace and must not contain a NUL character." },
+    { "id": "shipment_has_lines", "rule": "A shipment must carry at least one line." },
+    { "id": "line_quantity_positive", "rule": "Every shipment line must have a quantity greater than zero." },
+    { "id": "lines_distinct_of_one_order", "rule": "Every shipment line must belong to the shipment's order, and no line can appear twice." },
+    { "id": "dispatch_only_when_scheduled", "rule": "Only a scheduled shipment can be dispatched." },
+    { "id": "deliver_only_when_dispatched", "rule": "Only a dispatched shipment can be delivered." },
+    { "id": "return_only_when_delivered", "rule": "Only a delivered shipment can be returned." }
+  ],
+  "scenarios": [
+    {
+      "name": "Scheduling a shipment records its order, destination and lines",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }] } },
+      "then": {
+        "events": [
+          { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Scheduling a shipment of one line is accepted",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }] } },
+      "then": {
+        "events": [
+          { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }], "scheduled_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Scheduling a shipment that already exists is rejected",
+      "invariant": "shipment_scheduled_once",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }] } },
+      "then": { "rejected": { "code": "already_scheduled", "message": "Shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58 is already scheduled." } }
+    },
+    {
+      "name": "Scheduling a shipment that already exists is rejected before its fields are validated",
+      "invariant": "shipment_scheduled_once",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [] } },
+      "then": { "rejected": { "code": "already_scheduled", "message": "Shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58 is already scheduled." } }
+    },
+    {
+      "name": "Scheduling with the nil shipment id is rejected",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "00000000-0000-0000-0000-000000000000", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }] } },
+      "then": { "rejected": { "code": "empty_id", "message": "Shipment id must not be empty." } }
+    },
+    {
+      "name": "Scheduling for the nil order id is rejected",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "00000000-0000-0000-0000-000000000000", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }] } },
+      "then": { "rejected": { "code": "empty_id", "message": "Order id must not be empty." } }
+    },
+    {
+      "name": "Scheduling a line with the nil line id is rejected",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "00000000-0000-0000-0000-000000000000", "sku": "SKU-1001", "quantity": 3 }] } },
+      "then": { "rejected": { "code": "empty_id", "message": "Shipment line id must not be empty." } }
+    },
+    {
+      "name": "A nil shipment id is reported before a nil order id",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "00000000-0000-0000-0000-000000000000", "order_id": "00000000-0000-0000-0000-000000000000", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }] } },
+      "then": { "rejected": { "code": "empty_id", "message": "Shipment id must not be empty." } }
+    },
+    {
+      "name": "A nil order id is reported before an incomplete destination",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "00000000-0000-0000-0000-000000000000", "destination": { "street": "", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }] } },
+      "then": { "rejected": { "code": "empty_id", "message": "Order id must not be empty." } }
+    },
+    {
+      "name": "A line's id is reported before its order",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "2d9a7c41-6e3b-4f58-b1c0-8a4e5f6d7b92", "line_id": "00000000-0000-0000-0000-000000000000", "sku": "SKU-1001", "quantity": 1 }] } },
+      "then": { "rejected": { "code": "empty_id", "message": "Shipment line id must not be empty." } }
+    },
+    {
+      "name": "Scheduling to a destination with a blank street is rejected",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "  ", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }] } },
+      "then": { "rejected": { "code": "blank_text", "message": "Shipping street must be non-empty." } }
+    },
+    {
+      "name": "Scheduling to a destination with a blank city is rejected",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }] } },
+      "then": { "rejected": { "code": "blank_text", "message": "Shipping city must be non-empty." } }
+    },
+    {
+      "name": "Scheduling to a destination with a blank postal code is rejected",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": " ", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }] } },
+      "then": { "rejected": { "code": "blank_text", "message": "Shipping postal code must be non-empty." } }
+    },
+    {
+      "name": "Scheduling to a destination with a blank country is rejected",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }] } },
+      "then": { "rejected": { "code": "blank_text", "message": "Shipping country must be non-empty." } }
+    },
+    {
+      "name": "Scheduling to a destination whose city contains a NUL character is rejected",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Small\u0000town", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }] } },
+      "then": { "rejected": { "code": "contains_nul", "message": "Shipping city must not contain a NUL character." } }
+    },
+    {
+      "name": "Scheduling a line with a blank SKU is rejected",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": " ", "quantity": 3 }] } },
+      "then": { "rejected": { "code": "blank_text", "message": "Shipment SKU must be non-empty." } }
+    },
+    {
+      "name": "Scheduling a line whose SKU contains a NUL character is rejected",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001\u0000", "quantity": 3 }] } },
+      "then": { "rejected": { "code": "contains_nul", "message": "Shipment SKU must not contain a NUL character." } }
+    },
+    {
+      "name": "The street is reported before the city",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "", "city": "", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }] } },
+      "then": { "rejected": { "code": "blank_text", "message": "Shipping street must be non-empty." } }
+    },
+    {
+      "name": "An incomplete destination is reported before missing lines",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [] } },
+      "then": { "rejected": { "code": "blank_text", "message": "Shipping street must be non-empty." } }
+    },
+    {
+      "name": "Lines are checked one at a time, so the first bad line is the one reported",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 0 }] } },
+      "then": { "rejected": { "code": "blank_text", "message": "Shipment SKU must be non-empty." } }
+    },
+    {
+      "name": "Scheduling a shipment with no lines is rejected",
+      "invariant": "shipment_has_lines",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [] } },
+      "then": { "rejected": { "code": "no_lines", "message": "Cannot schedule shipment: at least one line is required." } }
+    },
+    {
+      "name": "Scheduling a line with a zero quantity is rejected",
+      "invariant": "line_quantity_positive",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 0 }] } },
+      "then": { "rejected": { "code": "quantity_not_positive", "message": "Shipment lines require a positive quantity." } }
+    },
+    {
+      "name": "Scheduling a line with a negative quantity is rejected",
+      "invariant": "line_quantity_positive",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": -1 }] } },
+      "then": { "rejected": { "code": "quantity_not_positive", "message": "Shipment lines require a positive quantity." } }
+    },
+    {
+      "name": "A line's quantity is reported before its id",
+      "invariant": "line_quantity_positive",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "00000000-0000-0000-0000-000000000000", "sku": "SKU-1001", "quantity": 0 }] } },
+      "then": { "rejected": { "code": "quantity_not_positive", "message": "Shipment lines require a positive quantity." } }
+    },
+    {
+      "name": "Scheduling a line of another order is rejected",
+      "invariant": "lines_distinct_of_one_order",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "2d9a7c41-6e3b-4f58-b1c0-8a4e5f6d7b92", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }] } },
+      "then": { "rejected": { "code": "foreign_or_duplicate_line", "message": "Shipment lines must be distinct lines of the same order." } }
+    },
+    {
+      "name": "Scheduling the same line twice is rejected",
+      "invariant": "lines_distinct_of_one_order",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }] } },
+      "then": { "rejected": { "code": "foreign_or_duplicate_line", "message": "Shipment lines must be distinct lines of the same order." } }
+    },
+    {
+      "name": "A line's order is reported before its SKU",
+      "invariant": "lines_distinct_of_one_order",
+      "given": [],
+      "when": { "command": "ScheduleShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "2d9a7c41-6e3b-4f58-b1c0-8a4e5f6d7b92", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "", "quantity": 1 }] } },
+      "then": { "rejected": { "code": "foreign_or_duplicate_line", "message": "Shipment lines must be distinct lines of the same order." } }
+    },
+    {
+      "name": "Dispatching a scheduled shipment records the carrier reference",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "DispatchShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784" } },
+      "then": {
+        "events": [
+          { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Dispatching a shipment that was never scheduled is rejected",
+      "invariant": "shipment_must_exist",
+      "given": [],
+      "when": { "command": "DispatchShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784" } },
+      "then": { "rejected": { "code": "not_created", "message": "Shipment must be created before it can be changed." } }
+    },
+    {
+      "name": "Dispatching with a blank carrier reference is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "DispatchShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "   " } },
+      "then": { "rejected": { "code": "blank_text", "message": "Cannot dispatch shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58: carrier reference must be non-empty." } }
+    },
+    {
+      "name": "Dispatching with a carrier reference containing a NUL character is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "DispatchShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS\u0000" } },
+      "then": { "rejected": { "code": "contains_nul", "message": "Carrier reference must not contain a NUL character." } }
+    },
+    {
+      "name": "Dispatching a shipment already in transit is rejected",
+      "invariant": "dispatch_only_when_scheduled",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-16T08:00:00Z" } }
+      ],
+      "when": { "command": "DispatchShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784" } },
+      "then": { "rejected": { "code": "cannot_dispatch", "message": "Cannot dispatch shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58: shipment is Dispatched." } }
+    },
+    {
+      "name": "Dispatching a delivered shipment is rejected",
+      "invariant": "dispatch_only_when_scheduled",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-16T08:00:00Z" } },
+        { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } }
+      ],
+      "when": { "command": "DispatchShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784" } },
+      "then": { "rejected": { "code": "cannot_dispatch", "message": "Cannot dispatch shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58: shipment is Delivered." } }
+    },
+    {
+      "name": "Dispatching a returned shipment is rejected",
+      "invariant": "dispatch_only_when_scheduled",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-16T08:00:00Z" } },
+        { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+        { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+      ],
+      "when": { "command": "DispatchShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784" } },
+      "then": { "rejected": { "code": "cannot_dispatch", "message": "Cannot dispatch shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58: shipment is Returned." } }
+    },
+    {
+      "name": "A shipment's state is reported before a blank carrier reference",
+      "invariant": "dispatch_only_when_scheduled",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-16T08:00:00Z" } }
+      ],
+      "when": { "command": "DispatchShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "" } },
+      "then": { "rejected": { "code": "cannot_dispatch", "message": "Cannot dispatch shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58: shipment is Dispatched." } }
+    },
+    {
+      "name": "Delivering a shipment in transit records the delivery",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-16T08:00:00Z" } }
+      ],
+      "when": { "command": "DeliverShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58" } },
+      "then": {
+        "events": [
+          { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Delivering a shipment that was never scheduled is rejected",
+      "invariant": "shipment_must_exist",
+      "given": [],
+      "when": { "command": "DeliverShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58" } },
+      "then": { "rejected": { "code": "not_created", "message": "Shipment must be created before it can be changed." } }
+    },
+    {
+      "name": "Delivering a shipment that has not been dispatched is rejected",
+      "invariant": "deliver_only_when_dispatched",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "DeliverShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58" } },
+      "then": { "rejected": { "code": "cannot_deliver", "message": "Cannot deliver shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58: shipment is Scheduled." } }
+    },
+    {
+      "name": "Delivering a delivered shipment is rejected",
+      "invariant": "deliver_only_when_dispatched",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-16T08:00:00Z" } },
+        { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } }
+      ],
+      "when": { "command": "DeliverShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58" } },
+      "then": { "rejected": { "code": "cannot_deliver", "message": "Cannot deliver shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58: shipment is Delivered." } }
+    },
+    {
+      "name": "Delivering a returned shipment is rejected",
+      "invariant": "deliver_only_when_dispatched",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-16T08:00:00Z" } },
+        { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+        { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+      ],
+      "when": { "command": "DeliverShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58" } },
+      "then": { "rejected": { "code": "cannot_deliver", "message": "Cannot deliver shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58: shipment is Returned." } }
+    },
+    {
+      "name": "Returning a delivered shipment records the reason",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-16T08:00:00Z" } },
+        { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } }
+      ],
+      "when": { "command": "ReturnShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged" } },
+      "then": {
+        "events": [
+          { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Returning a shipment that was never scheduled is rejected",
+      "invariant": "shipment_must_exist",
+      "given": [],
+      "when": { "command": "ReturnShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged" } },
+      "then": { "rejected": { "code": "not_created", "message": "Shipment must be created before it can be changed." } }
+    },
+    {
+      "name": "Returning with a blank reason is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-16T08:00:00Z" } },
+        { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } }
+      ],
+      "when": { "command": "ReturnShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "" } },
+      "then": { "rejected": { "code": "blank_text", "message": "Cannot return shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58: reason must be non-empty." } }
+    },
+    {
+      "name": "Returning with a reason containing a NUL character is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-16T08:00:00Z" } },
+        { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } }
+      ],
+      "when": { "command": "ReturnShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged\u0000" } },
+      "then": { "rejected": { "code": "contains_nul", "message": "Return reason must not contain a NUL character." } }
+    },
+    {
+      "name": "Returning a shipment that has not left is rejected",
+      "invariant": "return_only_when_delivered",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "ReturnShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged" } },
+      "then": { "rejected": { "code": "cannot_return", "message": "Cannot return shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58: shipment is Scheduled." } }
+    },
+    {
+      "name": "Returning a shipment still in transit is rejected",
+      "invariant": "return_only_when_delivered",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-16T08:00:00Z" } }
+      ],
+      "when": { "command": "ReturnShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged" } },
+      "then": { "rejected": { "code": "cannot_return", "message": "Cannot return shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58: shipment is Dispatched." } }
+    },
+    {
+      "name": "Returning a returned shipment is rejected",
+      "invariant": "return_only_when_delivered",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-16T08:00:00Z" } },
+        { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+        { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+      ],
+      "when": { "command": "ReturnShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged" } },
+      "then": { "rejected": { "code": "cannot_return", "message": "Cannot return shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58: shipment is Returned." } }
+    },
+    {
+      "name": "A shipment's state is reported before a blank return reason",
+      "invariant": "return_only_when_delivered",
+      "given": [
+        { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-16T08:00:00Z" } }
+      ],
+      "when": { "command": "ReturnShipment", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "" } },
+      "then": { "rejected": { "code": "cannot_return", "message": "Cannot return shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58: shipment is Dispatched." } }
+    }
+  ]
+}

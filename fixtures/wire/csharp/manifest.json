@@ -1,0 +1,182 @@
+[
+  {
+    "file": "OrderDrafted.v2.json",
+    "kind": "event",
+    "event_type": "OrderDrafted",
+    "event_version": 2
+  },
+  {
+    "file": "OrderDrafted.v1.json",
+    "kind": "event",
+    "event_type": "OrderDrafted",
+    "event_version": 1
+  },
+  {
+    "file": "OrderLineAdded.v1.json",
+    "kind": "event",
+    "event_type": "OrderLineAdded",
+    "event_version": 1
+  },
+  {
+    "file": "OrderLineRemoved.v1.json",
+    "kind": "event",
+    "event_type": "OrderLineRemoved",
+    "event_version": 1
+  },
+  {
+    "file": "ShippingAddressSet.v1.json",
+    "kind": "event",
+    "event_type": "ShippingAddressSet",
+    "event_version": 1
+  },
+  {
+    "file": "OrderPlaced.v1.json",
+    "kind": "event",
+    "event_type": "OrderPlaced",
+    "event_version": 1
+  },
+  {
+    "file": "OrderPlaced.max-amount.v1.json",
+    "kind": "event",
+    "event_type": "OrderPlaced",
+    "event_version": 1
+  },
+  {
+    "file": "OrderCancelled.v1.json",
+    "kind": "event",
+    "event_type": "OrderCancelled",
+    "event_version": 1
+  },
+  {
+    "file": "OrderShipped.v1.json",
+    "kind": "event",
+    "event_type": "OrderShipped",
+    "event_version": 1
+  },
+  {
+    "file": "OrderCompleted.v1.json",
+    "kind": "event",
+    "event_type": "OrderCompleted",
+    "event_version": 1
+  },
+  {
+    "file": "InventoryCreated.v1.json",
+    "kind": "event",
+    "event_type": "InventoryCreated",
+    "event_version": 1
+  },
+  {
+    "file": "InventoryAdjusted.v1.json",
+    "kind": "event",
+    "event_type": "InventoryAdjusted",
+    "event_version": 1
+  },
+  {
+    "file": "InventoryReserved.v1.json",
+    "kind": "event",
+    "event_type": "InventoryReserved",
+    "event_version": 1
+  },
+  {
+    "file": "InventoryReleased.v1.json",
+    "kind": "event",
+    "event_type": "InventoryReleased",
+    "event_version": 1
+  },
+  {
+    "file": "ShipmentScheduled.v1.json",
+    "kind": "event",
+    "event_type": "ShipmentScheduled",
+    "event_version": 1
+  },
+  {
+    "file": "ShipmentDispatched.v1.json",
+    "kind": "event",
+    "event_type": "ShipmentDispatched",
+    "event_version": 1
+  },
+  {
+    "file": "ShipmentDelivered.v1.json",
+    "kind": "event",
+    "event_type": "ShipmentDelivered",
+    "event_version": 1
+  },
+  {
+    "file": "ShipmentReturned.v1.json",
+    "kind": "event",
+    "event_type": "ShipmentReturned",
+    "event_version": 1
+  },
+  {
+    "file": "PaymentAuthorized.v1.json",
+    "kind": "event",
+    "event_type": "PaymentAuthorized",
+    "event_version": 1
+  },
+  {
+    "file": "PaymentAuthorized.jpy.v1.json",
+    "kind": "event",
+    "event_type": "PaymentAuthorized",
+    "event_version": 1
+  },
+  {
+    "file": "PaymentCaptured.v1.json",
+    "kind": "event",
+    "event_type": "PaymentCaptured",
+    "event_version": 1
+  },
+  {
+    "file": "PaymentRefunded.v1.json",
+    "kind": "event",
+    "event_type": "PaymentRefunded",
+    "event_version": 1
+  },
+  {
+    "file": "PaymentVoided.v1.json",
+    "kind": "event",
+    "event_type": "PaymentVoided",
+    "event_version": 1
+  },
+  {
+    "file": "RoleAssigned.v1.json",
+    "kind": "event",
+    "event_type": "RoleAssigned",
+    "event_version": 1
+  },
+  {
+    "file": "RoleAssigned.customer.v1.json",
+    "kind": "event",
+    "event_type": "RoleAssigned",
+    "event_version": 1
+  },
+  {
+    "file": "RoleAssigned.system.v1.json",
+    "kind": "event",
+    "event_type": "RoleAssigned",
+    "event_version": 1
+  },
+  {
+    "file": "RoleRevoked.v1.json",
+    "kind": "event",
+    "event_type": "RoleRevoked",
+    "event_version": 1
+  },
+  {
+    "file": "EventMetadata.full.json",
+    "kind": "metadata",
+    "event_type": null,
+    "event_version": null
+  },
+  {
+    "file": "EventMetadata.minimal.json",
+    "kind": "metadata",
+    "event_type": null,
+    "event_version": null
+  },
+  {
+    "file": "StreamIds.json",
+    "kind": "stream_ids",
+    "event_type": null,
+    "event_version": null
+  }
+]

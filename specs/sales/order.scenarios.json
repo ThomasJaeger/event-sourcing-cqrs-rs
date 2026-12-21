@@ -1,0 +1,1075 @@
+{
+  "aggregate": "Order",
+  "defaults": { "now": "2026-03-14T10:00:00Z", "source": "Api" },
+  "invariants": [
+    { "id": "order_created_once", "rule": "An order id can be drafted only once." },
+    { "id": "order_must_exist", "rule": "Every command except DraftOrder needs an order that has already been drafted." },
+    { "id": "lines_change_only_in_draft", "rule": "Lines can be added or removed only while the order is a draft." },
+    { "id": "address_changes_only_in_draft", "rule": "The shipping address can be set only while the order is a draft." },
+    { "id": "place_only_from_draft", "rule": "Only a draft order can be placed." },
+    { "id": "place_requires_lines", "rule": "An order must have at least one line to be placed." },
+    { "id": "place_requires_shipping_address", "rule": "An order must have a shipping address to be placed." },
+    { "id": "line_quantity_positive", "rule": "A line quantity must be greater than zero." },
+    { "id": "line_ids_unique", "rule": "A line id must be unique among the lines currently on the order." },
+    { "id": "line_must_exist_to_remove", "rule": "Only a line currently on the order can be removed." },
+    { "id": "unit_price_not_negative", "rule": "A unit price must not be negative." },
+    { "id": "order_currency_is_usd", "rule": "Every order line is priced in USD." },
+    { "id": "amounts_within_contract", "rule": "A unit price and the order total stay within plus or minus 99999999999999.9999, and a unit price has at most four fractional digits." },
+    { "id": "cancel_only_before_shipping", "rule": "An order can be cancelled only while it is a draft or placed." },
+    { "id": "ship_only_when_placed", "rule": "Only a placed order can be shipped." },
+    { "id": "complete_only_when_placed_or_shipped", "rule": "Only a placed or shipped order can be completed." },
+    { "id": "required_text_present", "rule": "Required text must contain a character other than whitespace and must not contain a NUL character." },
+    { "id": "ids_not_empty", "rule": "Order, customer, and new line ids must not be the nil UUID." }
+  ],
+  "scenarios": [
+    {
+      "name": "Drafting a new order records the draft with the command source as its channel",
+      "given": [],
+      "when": { "command": "DraftOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55" } },
+      "then": {
+        "events": [
+          { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T10:00:00Z", "channel": "Api" } }
+        ]
+      }
+    },
+    {
+      "name": "Drafting an order records the time and source the command carries",
+      "given": [],
+      "when": { "command": "DraftOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55" }, "now": "2026-03-14T10:05:00.1234567Z", "source": "Web" },
+      "then": {
+        "events": [
+          { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T10:05:00.1234567Z", "channel": "Web" } }
+        ]
+      }
+    },
+    {
+      "name": "Drafting an order that is already drafted is rejected",
+      "invariant": "order_created_once",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "DraftOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55" } },
+      "then": { "rejected": { "code": "already_drafted", "message": "Order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10 is already drafted." } }
+    },
+    {
+      "name": "Drafting an order that is already drafted is rejected before its fields are validated",
+      "invariant": "order_created_once",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "DraftOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "00000000-0000-0000-0000-000000000000" }, "source": "   " },
+      "then": { "rejected": { "code": "already_drafted", "message": "Order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10 is already drafted." } }
+    },
+    {
+      "name": "Drafting an order with the nil order id is rejected",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "DraftOrder", "data": { "order_id": "00000000-0000-0000-0000-000000000000", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55" } },
+      "then": { "rejected": { "code": "empty_id", "message": "Order id must not be empty." } }
+    },
+    {
+      "name": "Drafting an order with the nil customer id is rejected",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "DraftOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "00000000-0000-0000-0000-000000000000" } },
+      "then": { "rejected": { "code": "empty_id", "message": "Customer id must not be empty." } }
+    },
+    {
+      "name": "Drafting an order from a blank source is rejected for a blank channel",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "DraftOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55" }, "source": "   " },
+      "then": { "rejected": { "code": "blank_text", "message": "Order channel must be non-empty." } }
+    },
+    {
+      "name": "Drafting an order from a source containing a NUL character is rejected",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "DraftOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55" }, "source": "Api\u0000" },
+      "then": { "rejected": { "code": "contains_nul", "message": "Order channel must not contain a NUL character." } }
+    },
+    {
+      "name": "A nil order id is reported before a nil customer id",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "DraftOrder", "data": { "order_id": "00000000-0000-0000-0000-000000000000", "customer_id": "00000000-0000-0000-0000-000000000000" } },
+      "then": { "rejected": { "code": "empty_id", "message": "Order id must not be empty." } }
+    },
+    {
+      "name": "A nil customer id is reported before a blank channel",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "DraftOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "00000000-0000-0000-0000-000000000000" }, "source": "" },
+      "then": { "rejected": { "code": "empty_id", "message": "Customer id must not be empty." } }
+    },
+    {
+      "name": "Adding a line to a draft order records the line",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } } } },
+      "then": {
+        "events": [
+          { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Adding a line with a zero unit price is accepted",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": 0.00, "currency": { "code": "USD" } } } },
+      "then": {
+        "events": [
+          { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": 0.00, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Adding a line with a unit price of four fractional digits is accepted",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 1.2345, "currency": { "code": "USD" } } } },
+      "then": {
+        "events": [
+          { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 1.2345, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Adding a line whose unit price has trailing zeros past four fractional digits is accepted",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": 12.500000, "currency": { "code": "USD" } } } },
+      "then": {
+        "events": [
+          { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": 12.500000, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "A line id freed by a removal can be added again",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "OrderLineRemoved", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "removed_utc": "2026-03-14T09:08:00Z" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-2002", "quantity": 1, "unit_price": { "amount": 4.99, "currency": { "code": "USD" } } } },
+      "then": {
+        "events": [
+          { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-2002", "quantity": 1, "unit_price": { "amount": 4.99, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Adding a line to an order that was never drafted is rejected",
+      "invariant": "order_must_exist",
+      "given": [],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "not_created", "message": "Order must be created before it can be changed." } }
+    },
+    {
+      "name": "Adding a line to a placed order is rejected",
+      "invariant": "lines_change_only_in_draft",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "not_draft", "message": "Cannot add line to order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Placed." } }
+    },
+    {
+      "name": "Adding a line with the nil line id is rejected",
+      "invariant": "ids_not_empty",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "00000000-0000-0000-0000-000000000000", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "empty_id", "message": "Order line id must not be empty." } }
+    },
+    {
+      "name": "Adding a line with an empty SKU is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "", "quantity": 1, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "blank_text", "message": "SKU must be non-empty." } }
+    },
+    {
+      "name": "Adding a line with a whitespace-only SKU is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": " ", "quantity": 1, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "blank_text", "message": "SKU must be non-empty." } }
+    },
+    {
+      "name": "Adding a line with a NUL character in the SKU is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001\u0000", "quantity": 1, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "contains_nul", "message": "SKU must not contain a NUL character." } }
+    },
+    {
+      "name": "Adding a line with a quantity of zero is rejected",
+      "invariant": "line_quantity_positive",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 0, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "quantity_not_positive", "message": "Cannot add line 0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384: quantity must be positive." } }
+    },
+    {
+      "name": "Adding a line with a negative quantity is rejected",
+      "invariant": "line_quantity_positive",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": -1, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "quantity_not_positive", "message": "Cannot add line 0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384: quantity must be positive." } }
+    },
+    {
+      "name": "Adding a line whose id is already on the order is rejected",
+      "invariant": "line_ids_unique",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001-DUPLICATE", "quantity": 1, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "duplicate_line", "message": "Line 0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384 already exists on order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } }
+    },
+    {
+      "name": "Adding a line with a negative unit price is rejected",
+      "invariant": "unit_price_not_negative",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": -0.01, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "negative_unit_price", "message": "Unit price must not be negative." } }
+    },
+    {
+      "name": "Adding a line priced in a currency other than USD is rejected",
+      "invariant": "order_currency_is_usd",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": 12.50, "currency": { "code": "EUR" } } } },
+      "then": { "rejected": { "code": "currency_not_usd", "message": "Order line currency must be USD." } }
+    },
+    {
+      "name": "Adding a line with a unit price beyond the supported range is rejected",
+      "invariant": "amounts_within_contract",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": 100000000000000.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "amount_out_of_range", "message": "Unit price exceeds the supported monetary range." } }
+    },
+    {
+      "name": "Adding a line with a unit price of more than four fractional digits is rejected",
+      "invariant": "amounts_within_contract",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": 12.34567, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "too_many_fractional_digits", "message": "Unit price cannot have more than four fractional digits." } }
+    },
+    {
+      "name": "Adding a line whose subtotal exceeds the supported range is rejected",
+      "invariant": "amounts_within_contract",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "unit_price": { "amount": 50000000000000.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "amount_out_of_range", "message": "Order total exceeds the supported monetary range." } }
+    },
+    {
+      "name": "Adding a line that pushes the order total past the supported range is rejected",
+      "invariant": "amounts_within_contract",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": 99999999999999.99, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1, "unit_price": { "amount": 0.01, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "amount_out_of_range", "message": "Order total exceeds the supported monetary range." } }
+    },
+    {
+      "name": "A unit price at the range limit is rejected because its rounded subtotal exceeds the range",
+      "invariant": "amounts_within_contract",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": 99999999999999.9999, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "amount_out_of_range", "message": "Order total exceeds the supported monetary range." } }
+    },
+    {
+      "name": "Adding a line to an order that was never drafted is rejected before the line is validated",
+      "invariant": "order_must_exist",
+      "given": [],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "00000000-0000-0000-0000-000000000000", "sku": "", "quantity": 0, "unit_price": { "amount": -1.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "not_created", "message": "Order must be created before it can be changed." } }
+    },
+    {
+      "name": "Adding a line to a placed order is rejected before the line id is validated",
+      "invariant": "lines_change_only_in_draft",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "00000000-0000-0000-0000-000000000000", "sku": "SKU-2002", "quantity": 1, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "not_draft", "message": "Cannot add line to order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Placed." } }
+    },
+    {
+      "name": "A nil line id is reported before a blank SKU",
+      "invariant": "ids_not_empty",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "00000000-0000-0000-0000-000000000000", "sku": "", "quantity": 1, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "empty_id", "message": "Order line id must not be empty." } }
+    },
+    {
+      "name": "A blank SKU is reported before a quantity that is not positive",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": " ", "quantity": 0, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "blank_text", "message": "SKU must be non-empty." } }
+    },
+    {
+      "name": "A quantity that is not positive is reported before a duplicate line id",
+      "invariant": "line_quantity_positive",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 0, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "quantity_not_positive", "message": "Cannot add line 0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384: quantity must be positive." } }
+    },
+    {
+      "name": "A duplicate line id is reported before an out-of-range unit price",
+      "invariant": "line_ids_unique",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": 100000000000000.00, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "duplicate_line", "message": "Line 0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384 already exists on order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } }
+    },
+    {
+      "name": "An out-of-range unit price is reported before its precision and sign",
+      "invariant": "amounts_within_contract",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": -100000000000000.00001, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "amount_out_of_range", "message": "Unit price exceeds the supported monetary range." } }
+    },
+    {
+      "name": "Unit price precision is reported before a negative sign",
+      "invariant": "amounts_within_contract",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": -0.00001, "currency": { "code": "USD" } } } },
+      "then": { "rejected": { "code": "too_many_fractional_digits", "message": "Unit price cannot have more than four fractional digits." } }
+    },
+    {
+      "name": "A negative unit price is reported before a currency other than USD",
+      "invariant": "unit_price_not_negative",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": -1.00, "currency": { "code": "EUR" } } } },
+      "then": { "rejected": { "code": "negative_unit_price", "message": "Unit price must not be negative." } }
+    },
+    {
+      "name": "A currency other than USD is reported before an order total past the supported range",
+      "invariant": "order_currency_is_usd",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "unit_price": { "amount": 50000000000000.00, "currency": { "code": "EUR" } } } },
+      "then": { "rejected": { "code": "currency_not_usd", "message": "Order line currency must be USD." } }
+    },
+    {
+      "name": "Removing a line from a draft order records the removal",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } }
+      ],
+      "when": { "command": "RemoveOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384" } },
+      "then": {
+        "events": [
+          { "type": "OrderLineRemoved", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "removed_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Removing a line from an order that was never drafted is rejected",
+      "invariant": "order_must_exist",
+      "given": [],
+      "when": { "command": "RemoveOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384" } },
+      "then": { "rejected": { "code": "not_created", "message": "Order must be created before it can be changed." } }
+    },
+    {
+      "name": "Removing a line from a placed order is rejected",
+      "invariant": "lines_change_only_in_draft",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "RemoveOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384" } },
+      "then": { "rejected": { "code": "not_draft", "message": "Cannot remove line from order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Placed." } }
+    },
+    {
+      "name": "Removing a line the order does not have is rejected",
+      "invariant": "line_must_exist_to_remove",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "RemoveOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384" } },
+      "then": { "rejected": { "code": "line_not_found", "message": "Line 0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384 not found on order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } }
+    },
+    {
+      "name": "Removing a line that was already removed is rejected",
+      "invariant": "line_must_exist_to_remove",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "OrderLineRemoved", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "removed_utc": "2026-03-14T09:08:00Z" } }
+      ],
+      "when": { "command": "RemoveOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384" } },
+      "then": { "rejected": { "code": "line_not_found", "message": "Line 0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384 not found on order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } }
+    },
+    {
+      "name": "Removing a line with the nil id reports it as not found",
+      "invariant": "line_must_exist_to_remove",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } }
+      ],
+      "when": { "command": "RemoveOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "00000000-0000-0000-0000-000000000000" } },
+      "then": { "rejected": { "code": "line_not_found", "message": "Line 00000000-0000-0000-0000-000000000000 not found on order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } }
+    },
+    {
+      "name": "Removing a line from a placed order is rejected before the line is looked up",
+      "invariant": "lines_change_only_in_draft",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "RemoveOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39" } },
+      "then": { "rejected": { "code": "not_draft", "message": "Cannot remove line from order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Placed." } }
+    },
+    {
+      "name": "Setting the shipping address on a draft order records it",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "SetOrderShippingAddress", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" } } },
+      "then": {
+        "events": [
+          { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Setting the shipping address again on a draft order records the new address",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } }
+      ],
+      "when": { "command": "SetOrderShippingAddress", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "Bahnhofstrasse 1", "city": "Zürich", "postal_code": "8001", "country": "CH" } } },
+      "then": {
+        "events": [
+          { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "Bahnhofstrasse 1", "city": "Zürich", "postal_code": "8001", "country": "CH" }, "set_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Setting the shipping address on an order that was never drafted is rejected",
+      "invariant": "order_must_exist",
+      "given": [],
+      "when": { "command": "SetOrderShippingAddress", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" } } },
+      "then": { "rejected": { "code": "not_created", "message": "Order must be created before it can be changed." } }
+    },
+    {
+      "name": "Setting the shipping address on a placed order is rejected",
+      "invariant": "address_changes_only_in_draft",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "SetOrderShippingAddress", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" } } },
+      "then": { "rejected": { "code": "not_draft", "message": "Cannot set shipping address on order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Placed." } }
+    },
+    {
+      "name": "Setting a shipping address with a blank street is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "SetOrderShippingAddress", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "", "city": "Smalltown", "postal_code": "12345", "country": "US" } } },
+      "then": { "rejected": { "code": "blank_text", "message": "Shipping street must be non-empty." } }
+    },
+    {
+      "name": "Setting a shipping address with a blank city is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "SetOrderShippingAddress", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "  ", "postal_code": "12345", "country": "US" } } },
+      "then": { "rejected": { "code": "blank_text", "message": "Shipping city must be non-empty." } }
+    },
+    {
+      "name": "Setting a shipping address with a blank postal code is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "SetOrderShippingAddress", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "\t", "country": "US" } } },
+      "then": { "rejected": { "code": "blank_text", "message": "Shipping postal code must be non-empty." } }
+    },
+    {
+      "name": "Setting a shipping address with a blank country is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "SetOrderShippingAddress", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "" } } },
+      "then": { "rejected": { "code": "blank_text", "message": "Shipping country must be non-empty." } }
+    },
+    {
+      "name": "Setting a shipping address with a NUL character in the city is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "SetOrderShippingAddress", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Small\u0000town", "postal_code": "12345", "country": "US" } } },
+      "then": { "rejected": { "code": "contains_nul", "message": "Shipping city must not contain a NUL character." } }
+    },
+    {
+      "name": "A NUL character in the street is reported before a blank city",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "SetOrderShippingAddress", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St\u0000", "city": "", "postal_code": "12345", "country": "US" } } },
+      "then": { "rejected": { "code": "contains_nul", "message": "Shipping street must not contain a NUL character." } }
+    },
+    {
+      "name": "Setting the shipping address on a placed order is rejected before the address is validated",
+      "invariant": "address_changes_only_in_draft",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "SetOrderShippingAddress", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "", "city": "", "postal_code": "", "country": "" } } },
+      "then": { "rejected": { "code": "not_draft", "message": "Cannot set shipping address on order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Placed." } }
+    },
+    {
+      "name": "Placing a draft order with a line and an address records the total",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } }
+      ],
+      "when": { "command": "PlaceOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": {
+        "events": [
+          { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 20.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Placing an order totals only the lines left after a removal",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:06:00Z" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "9e1f4b6a-3c7d-4e28-b5a9-2d0c8f1e7b64", "sku": "SKU-3003", "quantity": 3, "unit_price": { "amount": 4.99, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:07:00Z" } },
+        { "type": "OrderLineRemoved", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "removed_utc": "2026-03-14T09:08:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } }
+      ],
+      "when": { "command": "PlaceOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": {
+        "events": [
+          { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 34.97, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Placing an order rounds a half-cent subtotal down to the even cent",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": 1.005, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } }
+      ],
+      "when": { "command": "PlaceOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": {
+        "events": [
+          { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 1.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Placing an order rounds a half-cent subtotal up to the even cent",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 0.125, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } }
+      ],
+      "when": { "command": "PlaceOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": {
+        "events": [
+          { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 0.38, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Placing an order rounds each line subtotal before summing the total",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 1, "unit_price": { "amount": 1.005, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1, "unit_price": { "amount": 2.005, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:06:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } }
+      ],
+      "when": { "command": "PlaceOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": {
+        "events": [
+          { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 3.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Placing an order that was never drafted is rejected",
+      "invariant": "order_must_exist",
+      "given": [],
+      "when": { "command": "PlaceOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": { "rejected": { "code": "not_created", "message": "Order must be created before it can be changed." } }
+    },
+    {
+      "name": "Placing an order that is already placed is rejected",
+      "invariant": "place_only_from_draft",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "PlaceOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": { "rejected": { "code": "not_draft", "message": "Cannot place order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Placed." } }
+    },
+    {
+      "name": "Placing a cancelled draft is rejected",
+      "invariant": "place_only_from_draft",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderCancelled", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-14T09:20:00Z" } }
+      ],
+      "when": { "command": "PlaceOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": { "rejected": { "code": "not_draft", "message": "Cannot place order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Cancelled." } }
+    },
+    {
+      "name": "Placing an order with no lines is rejected",
+      "invariant": "place_requires_lines",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } }
+      ],
+      "when": { "command": "PlaceOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": { "rejected": { "code": "no_lines", "message": "Cannot place order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: no lines." } }
+    },
+    {
+      "name": "Placing an order whose only line was removed is rejected",
+      "invariant": "place_requires_lines",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "OrderLineRemoved", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "removed_utc": "2026-03-14T09:08:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } }
+      ],
+      "when": { "command": "PlaceOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": { "rejected": { "code": "no_lines", "message": "Cannot place order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: no lines." } }
+    },
+    {
+      "name": "Placing an order without a shipping address is rejected",
+      "invariant": "place_requires_shipping_address",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } }
+      ],
+      "when": { "command": "PlaceOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": { "rejected": { "code": "shipping_address_missing", "message": "Cannot place order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: shipping address not set." } }
+    },
+    {
+      "name": "Placing an order with neither lines nor an address reports the missing lines first",
+      "invariant": "place_requires_lines",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "PlaceOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": { "rejected": { "code": "no_lines", "message": "Cannot place order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: no lines." } }
+    },
+    {
+      "name": "Cancelling a placed order records the cancellation",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "CancelOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3" } },
+      "then": {
+        "events": [
+          { "type": "OrderCancelled", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Cancelling a draft order is allowed",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } }
+      ],
+      "when": { "command": "CancelOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Abandoned cart", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3" } },
+      "then": {
+        "events": [
+          { "type": "OrderCancelled", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Abandoned cart", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Cancelling an order that was never drafted is rejected",
+      "invariant": "order_must_exist",
+      "given": [],
+      "when": { "command": "CancelOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3" } },
+      "then": { "rejected": { "code": "not_created", "message": "Order must be created before it can be changed." } }
+    },
+    {
+      "name": "Cancelling an order that is already cancelled is rejected",
+      "invariant": "cancel_only_before_shipping",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "type": "OrderCancelled", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-14T09:20:00Z" } }
+      ],
+      "when": { "command": "CancelOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Duplicate request", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3" } },
+      "then": { "rejected": { "code": "already_cancelled", "message": "Cannot cancel order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: already cancelled." } }
+    },
+    {
+      "name": "Cancelling a shipped order is rejected",
+      "invariant": "cancel_only_before_shipping",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "type": "OrderShipped", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "carrier": "UPS", "tracking_number": "1Z999AA10123456784", "shipped_utc": "2026-03-14T09:25:00Z" } }
+      ],
+      "when": { "command": "CancelOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3" } },
+      "then": { "rejected": { "code": "already_shipped", "message": "Cannot cancel order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: already shipped." } }
+    },
+    {
+      "name": "Cancelling a completed order is rejected",
+      "invariant": "cancel_only_before_shipping",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "type": "OrderCompleted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "completed_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "CancelOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3" } },
+      "then": { "rejected": { "code": "already_completed", "message": "Cannot cancel order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: already completed." } }
+    },
+    {
+      "name": "Cancelling with a blank reason is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "CancelOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "   ", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3" } },
+      "then": { "rejected": { "code": "blank_text", "message": "Cancellation reason must be non-empty." } }
+    },
+    {
+      "name": "A cancellation reason of spaces around a NUL character is rejected for the NUL",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "CancelOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": " \u0000 ", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3" } },
+      "then": { "rejected": { "code": "contains_nul", "message": "Cancellation reason must not contain a NUL character." } }
+    },
+    {
+      "name": "Cancelling a cancelled order is rejected before the reason is validated",
+      "invariant": "cancel_only_before_shipping",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "type": "OrderCancelled", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-14T09:20:00Z" } }
+      ],
+      "when": { "command": "CancelOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3" } },
+      "then": { "rejected": { "code": "already_cancelled", "message": "Cannot cancel order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: already cancelled." } }
+    },
+    {
+      "name": "Shipping a placed order records the carrier and tracking number",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "ShipOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "carrier": "UPS", "tracking_number": "1Z999AA10123456784" } },
+      "then": {
+        "events": [
+          { "type": "OrderShipped", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "carrier": "UPS", "tracking_number": "1Z999AA10123456784", "shipped_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Shipping an order that was never drafted is rejected",
+      "invariant": "order_must_exist",
+      "given": [],
+      "when": { "command": "ShipOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "carrier": "UPS", "tracking_number": "1Z999AA10123456784" } },
+      "then": { "rejected": { "code": "not_created", "message": "Order must be created before it can be changed." } }
+    },
+    {
+      "name": "Shipping a draft order is rejected",
+      "invariant": "ship_only_when_placed",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "ShipOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "carrier": "UPS", "tracking_number": "1Z999AA10123456784" } },
+      "then": { "rejected": { "code": "not_placed", "message": "Cannot ship order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Draft." } }
+    },
+    {
+      "name": "Shipping a cancelled order is rejected",
+      "invariant": "ship_only_when_placed",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "type": "OrderCancelled", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-14T09:20:00Z" } }
+      ],
+      "when": { "command": "ShipOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "carrier": "UPS", "tracking_number": "1Z999AA10123456784" } },
+      "then": { "rejected": { "code": "not_placed", "message": "Cannot ship order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Cancelled." } }
+    },
+    {
+      "name": "Shipping an order that is already shipped is rejected",
+      "invariant": "ship_only_when_placed",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "type": "OrderShipped", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "carrier": "UPS", "tracking_number": "1Z999AA10123456784", "shipped_utc": "2026-03-14T09:25:00Z" } }
+      ],
+      "when": { "command": "ShipOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "carrier": "UPS", "tracking_number": "1Z999AA10123456784" } },
+      "then": { "rejected": { "code": "not_placed", "message": "Cannot ship order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Shipped." } }
+    },
+    {
+      "name": "Shipping a completed order is rejected",
+      "invariant": "ship_only_when_placed",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "type": "OrderCompleted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "completed_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "ShipOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "carrier": "UPS", "tracking_number": "1Z999AA10123456784" } },
+      "then": { "rejected": { "code": "not_placed", "message": "Cannot ship order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Completed." } }
+    },
+    {
+      "name": "Shipping with a blank carrier is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "ShipOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "carrier": "", "tracking_number": "1Z999AA10123456784" } },
+      "then": { "rejected": { "code": "blank_text", "message": "Carrier must be non-empty." } }
+    },
+    {
+      "name": "Shipping with a blank tracking number is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "ShipOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "carrier": "UPS", "tracking_number": " " } },
+      "then": { "rejected": { "code": "blank_text", "message": "Tracking number must be non-empty." } }
+    },
+    {
+      "name": "Shipping with a NUL character in the tracking number is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "ShipOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "carrier": "UPS", "tracking_number": "1Z999\u0000AA10123456784" } },
+      "then": { "rejected": { "code": "contains_nul", "message": "Tracking number must not contain a NUL character." } }
+    },
+    {
+      "name": "A blank carrier is reported before a blank tracking number",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "ShipOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "carrier": "", "tracking_number": "" } },
+      "then": { "rejected": { "code": "blank_text", "message": "Carrier must be non-empty." } }
+    },
+    {
+      "name": "Shipping a draft order is rejected before the carrier is validated",
+      "invariant": "ship_only_when_placed",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "ShipOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "carrier": "", "tracking_number": "1Z999AA10123456784" } },
+      "then": { "rejected": { "code": "not_placed", "message": "Cannot ship order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Draft." } }
+    },
+    {
+      "name": "Completing a placed order records the completion",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "command": "MarkOrderCompleted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": {
+        "events": [
+          { "type": "OrderCompleted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "completed_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Completing a shipped order is allowed",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "type": "OrderShipped", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "carrier": "UPS", "tracking_number": "1Z999AA10123456784", "shipped_utc": "2026-03-14T09:25:00Z" } }
+      ],
+      "when": { "command": "MarkOrderCompleted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": {
+        "events": [
+          { "type": "OrderCompleted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "completed_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Completing an order that was never drafted is rejected",
+      "invariant": "order_must_exist",
+      "given": [],
+      "when": { "command": "MarkOrderCompleted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": { "rejected": { "code": "not_created", "message": "Order must be created before it can be changed." } }
+    },
+    {
+      "name": "Completing a draft order is rejected",
+      "invariant": "complete_only_when_placed_or_shipped",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } }
+      ],
+      "when": { "command": "MarkOrderCompleted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": { "rejected": { "code": "cannot_complete", "message": "Cannot complete order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Draft." } }
+    },
+    {
+      "name": "Completing an order that is already completed is rejected",
+      "invariant": "complete_only_when_placed_or_shipped",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "type": "OrderCompleted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "completed_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "MarkOrderCompleted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": { "rejected": { "code": "cannot_complete", "message": "Cannot complete order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Completed." } }
+    },
+    {
+      "name": "Completing a cancelled order is rejected",
+      "invariant": "complete_only_when_placed_or_shipped",
+      "given": [
+        { "type": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } },
+        { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "type": "OrderCancelled", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-14T09:20:00Z" } }
+      ],
+      "when": { "command": "MarkOrderCompleted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": { "rejected": { "code": "cannot_complete", "message": "Cannot complete order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: order is Cancelled." } }
+    },
+    {
+      "name": "A version 1 draft without a channel replays and accepts a new line",
+      "given": [
+        { "type": "OrderDrafted", "version": 1, "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z" } }
+      ],
+      "when": { "command": "AddOrderLine", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } } } },
+      "then": {
+        "events": [
+          { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "unit_price": { "amount": 10.00, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "A version 1 draft with a null channel replays and can be placed",
+      "given": [
+        { "type": "OrderDrafted", "version": 1, "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": null } },
+        { "type": "OrderLineAdded", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "unit_price": { "amount": 12.50, "currency": { "code": "USD" } }, "added_utc": "2026-03-14T09:05:00Z" } },
+        { "type": "ShippingAddressSet", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "shipping_address": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "set_utc": "2026-03-14T09:10:00Z" } }
+      ],
+      "when": { "command": "PlaceOrder", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+      "then": {
+        "events": [
+          { "type": "OrderPlaced", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    }
+  ]
+}

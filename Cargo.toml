@@ -1,0 +1,51 @@
+[workspace]
+resolver = "3"
+members = ["crates/platform/*", "crates/domain/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+# Workspace crates.
+event-store-contract = { path = "crates/platform/event-store-contract" }
+event-store-memory = { path = "crates/platform/event-store-memory" }
+kernel = { path = "crates/platform/kernel" }
+sales = { path = "crates/domain/sales" }
+scenarios = { path = "crates/platform/scenarios" }
+shared-kernel = { path = "crates/domain/shared-kernel" }
+
+# Third-party crates. Every entry here is a decision recorded in docs/adr/0005-dependency-set.md;
+# adding one means amending that ADR first.
+chrono = { version = "0.4.46", default-features = false, features = ["std", "clock"] }
+rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }
+sha2 = "0.11.3"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "chrono"] }
+testcontainers-modules = { version = "0.16.0", features = ["postgres"] }
+thiserror = "2.0.21"
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "sync"] }
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+# Failures surface as values, never as a panic in production code (CLAUDE.md, "Error handling").
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+# The async hazards the compiler does not catch on its own.
+await_holding_lock = "deny"
+let_underscore_future = "deny"

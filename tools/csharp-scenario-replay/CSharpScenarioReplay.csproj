@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Replays the specifications under specs/ against the C# aggregates and reports where the C#
+       behavior and the specifications disagree. Most of those files were written by reading the
+       C# code, so this run is the check that they describe what C# does. CSharpReferenceRoot
+       points at a checkout of the C# repository; the default assumes the two repositories sit
+       side by side. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <CSharpReferenceRoot Condition="'$(CSharpReferenceRoot)' == ''">$(MSBuildThisFileDirectory)../../../event-sourcing-cqrs</CSharpReferenceRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(CSharpReferenceRoot)/src/Domain/Domain.csproj" />
+    <ProjectReference Include="$(CSharpReferenceRoot)/src/Infrastructure/Versioning/Versioning.csproj" />
+  </ItemGroup>
+
+</Project>

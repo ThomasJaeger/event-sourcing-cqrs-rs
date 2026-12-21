@@ -1,0 +1,1 @@
+{"payment_id":"5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247","order_id":"6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10","amount":{"amount":37.50,"currency":{"code":"USD","decimal_places":2},"is_negative":false,"is_zero":false},"payment_method_reference":"card-on-file-4242","authorized_utc":"2026-03-14T09:30:06.25Z"}

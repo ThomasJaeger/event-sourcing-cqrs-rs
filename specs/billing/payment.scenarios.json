@@ -1,0 +1,452 @@
+{
+  "aggregate": "Payment",
+  "defaults": { "now": "2026-03-14T10:00:00Z", "source": "Api" },
+  "invariants": [
+    { "id": "payment_authorized_once", "rule": "A payment id can be authorized only once." },
+    { "id": "payment_must_exist", "rule": "Every command except AuthorizePayment needs a payment that has already been authorized." },
+    { "id": "ids_not_empty", "rule": "Payment and order ids must not be the nil UUID." },
+    { "id": "required_text_present", "rule": "Required text must contain a character other than whitespace and must not contain a NUL character." },
+    { "id": "amounts_within_contract", "rule": "A payment amount stays within plus or minus 99999999999999.9999 and has at most four fractional digits." },
+    { "id": "amount_strictly_positive", "rule": "A payment can be authorized only for an amount greater than zero." },
+    { "id": "capture_only_when_authorized", "rule": "Only an authorized payment can be captured." },
+    { "id": "refund_only_when_captured", "rule": "Only a captured payment can be refunded." },
+    { "id": "void_only_when_authorized", "rule": "Only an authorized payment can be voided, because once money has moved the way back is a refund." }
+  ],
+  "scenarios": [
+    {
+      "name": "Authorizing a payment records the amount, the order and the payment method",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": {
+        "events": [
+          { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Authorizing a payment in yen is accepted",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 4500, "currency": { "code": "JPY" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": {
+        "events": [
+          { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 4500, "currency": { "code": "JPY" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Authorizing the largest supported amount is accepted",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 99999999999999.9999, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": {
+        "events": [
+          { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 99999999999999.9999, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Authorizing the smallest positive amount is accepted",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 0.0001, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": {
+        "events": [
+          { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 0.0001, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Authorizing an amount with trailing zeros past four fractional digits is accepted",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 12.500000, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": {
+        "events": [
+          { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 12.500000, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Authorizing a payment that already exists is rejected",
+      "invariant": "payment_authorized_once",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": { "rejected": { "code": "already_authorized", "message": "Payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247 is already authorized." } }
+    },
+    {
+      "name": "Authorizing a payment that already exists is rejected before its fields are validated",
+      "invariant": "payment_authorized_once",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 0.00, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": { "rejected": { "code": "already_authorized", "message": "Payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247 is already authorized." } }
+    },
+    {
+      "name": "Authorizing a voided payment again is rejected",
+      "invariant": "payment_authorized_once",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "PaymentVoided", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Order cancelled", "voided_utc": "2026-03-15T11:00:00Z" } }
+      ],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": { "rejected": { "code": "already_authorized", "message": "Payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247 is already authorized." } }
+    },
+    {
+      "name": "Authorizing with the nil payment id is rejected",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "00000000-0000-0000-0000-000000000000", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": { "rejected": { "code": "empty_id", "message": "Payment id must not be empty." } }
+    },
+    {
+      "name": "Authorizing for the nil order id is rejected",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "00000000-0000-0000-0000-000000000000", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": { "rejected": { "code": "empty_id", "message": "Order id must not be empty." } }
+    },
+    {
+      "name": "A nil payment id is reported before a nil order id",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "00000000-0000-0000-0000-000000000000", "order_id": "00000000-0000-0000-0000-000000000000", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": { "rejected": { "code": "empty_id", "message": "Payment id must not be empty." } }
+    },
+    {
+      "name": "A nil order id is reported before an amount out of range",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "00000000-0000-0000-0000-000000000000", "amount": { "amount": 100000000000000, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": { "rejected": { "code": "empty_id", "message": "Order id must not be empty." } }
+    },
+    {
+      "name": "Authorizing more than the supported amount is rejected",
+      "invariant": "amounts_within_contract",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 100000000000000, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": { "rejected": { "code": "amount_out_of_range", "message": "Payment amount exceeds the supported monetary range." } }
+    },
+    {
+      "name": "Authorizing an amount with five fractional digits is rejected",
+      "invariant": "amounts_within_contract",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 1.23456, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": { "rejected": { "code": "too_many_fractional_digits", "message": "Payment amount cannot have more than four fractional digits." } }
+    },
+    {
+      "name": "An amount below the supported range is reported as out of range rather than negative",
+      "invariant": "amounts_within_contract",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": -100000000000000, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": { "rejected": { "code": "amount_out_of_range", "message": "Payment amount exceeds the supported monetary range." } }
+    },
+    {
+      "name": "An amount's precision is reported before its sign",
+      "invariant": "amounts_within_contract",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": -0.00001, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": { "rejected": { "code": "too_many_fractional_digits", "message": "Payment amount cannot have more than four fractional digits." } }
+    },
+    {
+      "name": "Authorizing a zero amount is rejected",
+      "invariant": "amount_strictly_positive",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 0.00, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": { "rejected": { "code": "amount_not_positive", "message": "Cannot authorize payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: amount must be strictly positive." } }
+    },
+    {
+      "name": "Authorizing a negative amount is rejected",
+      "invariant": "amount_strictly_positive",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": -5.00, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242" } },
+      "then": { "rejected": { "code": "amount_not_positive", "message": "Cannot authorize payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: amount must be strictly positive." } }
+    },
+    {
+      "name": "An amount that is not positive is reported before a blank payment method reference",
+      "invariant": "amount_strictly_positive",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 0.00, "currency": { "code": "USD" } }, "payment_method_reference": "" } },
+      "then": { "rejected": { "code": "amount_not_positive", "message": "Cannot authorize payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: amount must be strictly positive." } }
+    },
+    {
+      "name": "An amount that is not positive is reported before a NUL character in the payment method reference",
+      "invariant": "amount_strictly_positive",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 0.00, "currency": { "code": "USD" } }, "payment_method_reference": "card\u0000" } },
+      "then": { "rejected": { "code": "amount_not_positive", "message": "Cannot authorize payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: amount must be strictly positive." } }
+    },
+    {
+      "name": "Authorizing with a blank payment method reference is rejected",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "   " } },
+      "then": { "rejected": { "code": "blank_text", "message": "Cannot authorize payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: payment method reference must be non-empty." } }
+    },
+    {
+      "name": "Authorizing with a payment method reference containing a NUL character is rejected",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "AuthorizePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card\u0000" } },
+      "then": { "rejected": { "code": "contains_nul", "message": "Payment method reference must not contain a NUL character." } }
+    },
+    {
+      "name": "Capturing an authorized payment records the authorized amount",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "CapturePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } },
+      "then": {
+        "events": [
+          { "type": "PaymentCaptured", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "captured_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Capturing records the authorized amount at the scale it was authorized with",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 12.500000, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "CapturePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } },
+      "then": {
+        "events": [
+          { "type": "PaymentCaptured", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 12.500000, "currency": { "code": "USD" } }, "captured_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Capturing a payment that was never authorized is rejected",
+      "invariant": "payment_must_exist",
+      "given": [],
+      "when": { "command": "CapturePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } },
+      "then": { "rejected": { "code": "not_created", "message": "Payment must be created before it can be changed." } }
+    },
+    {
+      "name": "Capturing a captured payment is rejected",
+      "invariant": "capture_only_when_authorized",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "PaymentCaptured", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "captured_utc": "2026-03-16T08:00:00Z" } }
+      ],
+      "when": { "command": "CapturePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } },
+      "then": { "rejected": { "code": "cannot_capture", "message": "Cannot capture payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: payment is Captured." } }
+    },
+    {
+      "name": "Capturing a refunded payment is rejected",
+      "invariant": "capture_only_when_authorized",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "PaymentCaptured", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "captured_utc": "2026-03-16T08:00:00Z" } },
+        { "type": "PaymentRefunded", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "reason": "Returned: arrived damaged", "refunded_utc": "2026-03-26T09:00:00Z" } }
+      ],
+      "when": { "command": "CapturePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } },
+      "then": { "rejected": { "code": "cannot_capture", "message": "Cannot capture payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: payment is Refunded." } }
+    },
+    {
+      "name": "Capturing a voided payment is rejected",
+      "invariant": "capture_only_when_authorized",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "PaymentVoided", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Order cancelled", "voided_utc": "2026-03-15T11:00:00Z" } }
+      ],
+      "when": { "command": "CapturePayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } },
+      "then": { "rejected": { "code": "cannot_capture", "message": "Cannot capture payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: payment is Voided." } }
+    },
+    {
+      "name": "Refunding a captured payment records the captured amount and the reason",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "PaymentCaptured", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "captured_utc": "2026-03-16T08:00:00Z" } }
+      ],
+      "when": { "command": "RefundPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Returned: arrived damaged" } },
+      "then": {
+        "events": [
+          { "type": "PaymentRefunded", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "reason": "Returned: arrived damaged", "refunded_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Refunding records the captured amount at the scale it was captured with",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 12.500000, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "PaymentCaptured", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 12.500000, "currency": { "code": "USD" } }, "captured_utc": "2026-03-16T08:00:00Z" } }
+      ],
+      "when": { "command": "RefundPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Returned: arrived damaged" } },
+      "then": {
+        "events": [
+          { "type": "PaymentRefunded", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 12.500000, "currency": { "code": "USD" } }, "reason": "Returned: arrived damaged", "refunded_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "A refund returns what was captured, which can be less than what was authorized",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 50.00, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "PaymentCaptured", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "captured_utc": "2026-03-16T08:00:00Z" } }
+      ],
+      "when": { "command": "RefundPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Returned: arrived damaged" } },
+      "then": {
+        "events": [
+          { "type": "PaymentRefunded", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "reason": "Returned: arrived damaged", "refunded_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Refunding a payment that was never authorized is rejected",
+      "invariant": "payment_must_exist",
+      "given": [],
+      "when": { "command": "RefundPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Returned: arrived damaged" } },
+      "then": { "rejected": { "code": "not_created", "message": "Payment must be created before it can be changed." } }
+    },
+    {
+      "name": "A payment that was never authorized is reported before a blank refund reason",
+      "invariant": "payment_must_exist",
+      "given": [],
+      "when": { "command": "RefundPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "" } },
+      "then": { "rejected": { "code": "not_created", "message": "Payment must be created before it can be changed." } }
+    },
+    {
+      "name": "Refunding with a blank reason is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "PaymentCaptured", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "captured_utc": "2026-03-16T08:00:00Z" } }
+      ],
+      "when": { "command": "RefundPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "" } },
+      "then": { "rejected": { "code": "blank_text", "message": "Cannot refund payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: reason must be non-empty." } }
+    },
+    {
+      "name": "Refunding with a reason containing a NUL character is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "PaymentCaptured", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "captured_utc": "2026-03-16T08:00:00Z" } }
+      ],
+      "when": { "command": "RefundPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Returned\u0000" } },
+      "then": { "rejected": { "code": "contains_nul", "message": "Refund reason must not contain a NUL character." } }
+    },
+    {
+      "name": "Refunding a payment that was authorized but never captured is rejected",
+      "invariant": "refund_only_when_captured",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "RefundPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Returned: arrived damaged" } },
+      "then": { "rejected": { "code": "cannot_refund", "message": "Cannot refund payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: payment is Authorized." } }
+    },
+    {
+      "name": "Refunding a refunded payment is rejected",
+      "invariant": "refund_only_when_captured",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "PaymentCaptured", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "captured_utc": "2026-03-16T08:00:00Z" } },
+        { "type": "PaymentRefunded", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "reason": "Returned: arrived damaged", "refunded_utc": "2026-03-26T09:00:00Z" } }
+      ],
+      "when": { "command": "RefundPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Returned: arrived damaged" } },
+      "then": { "rejected": { "code": "cannot_refund", "message": "Cannot refund payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: payment is Refunded." } }
+    },
+    {
+      "name": "Refunding a voided payment is rejected",
+      "invariant": "refund_only_when_captured",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "PaymentVoided", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Order cancelled", "voided_utc": "2026-03-15T11:00:00Z" } }
+      ],
+      "when": { "command": "RefundPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Returned: arrived damaged" } },
+      "then": { "rejected": { "code": "cannot_refund", "message": "Cannot refund payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: payment is Voided." } }
+    },
+    {
+      "name": "A payment's state is reported before a blank refund reason",
+      "invariant": "refund_only_when_captured",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "RefundPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "" } },
+      "then": { "rejected": { "code": "cannot_refund", "message": "Cannot refund payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: payment is Authorized." } }
+    },
+    {
+      "name": "Voiding an authorized payment records the reason",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "VoidPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Order cancelled" } },
+      "then": {
+        "events": [
+          { "type": "PaymentVoided", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Order cancelled", "voided_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Voiding a payment that was never authorized is rejected",
+      "invariant": "payment_must_exist",
+      "given": [],
+      "when": { "command": "VoidPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Order cancelled" } },
+      "then": { "rejected": { "code": "not_created", "message": "Payment must be created before it can be changed." } }
+    },
+    {
+      "name": "A payment that was never authorized is reported before a blank void reason",
+      "invariant": "payment_must_exist",
+      "given": [],
+      "when": { "command": "VoidPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "" } },
+      "then": { "rejected": { "code": "not_created", "message": "Payment must be created before it can be changed." } }
+    },
+    {
+      "name": "Voiding with a blank reason is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "VoidPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": " " } },
+      "then": { "rejected": { "code": "blank_text", "message": "Cannot void payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: reason must be non-empty." } }
+    },
+    {
+      "name": "Voiding with a reason containing a NUL character is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } }
+      ],
+      "when": { "command": "VoidPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Order cancelled\u0000" } },
+      "then": { "rejected": { "code": "contains_nul", "message": "Void reason must not contain a NUL character." } }
+    },
+    {
+      "name": "Voiding a captured payment is rejected because money has moved",
+      "invariant": "void_only_when_authorized",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "PaymentCaptured", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "captured_utc": "2026-03-16T08:00:00Z" } }
+      ],
+      "when": { "command": "VoidPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Order cancelled" } },
+      "then": { "rejected": { "code": "cannot_void", "message": "Cannot void payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: payment is Captured." } }
+    },
+    {
+      "name": "Voiding a refunded payment is rejected",
+      "invariant": "void_only_when_authorized",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "PaymentCaptured", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "captured_utc": "2026-03-16T08:00:00Z" } },
+        { "type": "PaymentRefunded", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "reason": "Returned: arrived damaged", "refunded_utc": "2026-03-26T09:00:00Z" } }
+      ],
+      "when": { "command": "VoidPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Order cancelled" } },
+      "then": { "rejected": { "code": "cannot_void", "message": "Cannot void payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: payment is Refunded." } }
+    },
+    {
+      "name": "Voiding a voided payment is rejected",
+      "invariant": "void_only_when_authorized",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "PaymentVoided", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Order cancelled", "voided_utc": "2026-03-15T11:00:00Z" } }
+      ],
+      "when": { "command": "VoidPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Order cancelled" } },
+      "then": { "rejected": { "code": "cannot_void", "message": "Cannot void payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: payment is Voided." } }
+    },
+    {
+      "name": "A payment's state is reported before a blank void reason",
+      "invariant": "void_only_when_authorized",
+      "given": [
+        { "type": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:31:00Z" } },
+        { "type": "PaymentCaptured", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "captured_utc": "2026-03-16T08:00:00Z" } }
+      ],
+      "when": { "command": "VoidPayment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "" } },
+      "then": { "rejected": { "code": "cannot_void", "message": "Cannot void payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: payment is Captured." } }
+    }
+  ]
+}

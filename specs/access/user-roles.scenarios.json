@@ -1,0 +1,152 @@
+{
+  "aggregate": "UserRoles",
+  "defaults": { "now": "2026-03-14T10:00:00Z", "source": "Api" },
+  "invariants": [
+    { "id": "ids_not_empty", "rule": "A role can be assigned only to a user id that is not the nil UUID." },
+    { "id": "role_held_once", "rule": "A user holds each role at most once." },
+    { "id": "revoke_requires_role", "rule": "Only a role the user holds can be revoked." },
+    { "id": "user_roles_must_exist", "rule": "A role can be revoked only from a user who has been assigned a role before." }
+  ],
+  "scenarios": [
+    {
+      "name": "Assigning a user's first role records the assignment",
+      "given": [],
+      "when": { "command": "AssignRole", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } },
+      "then": {
+        "events": [
+          { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } }
+        ]
+      }
+    },
+    {
+      "name": "Assigning a second role records it alongside the first",
+      "given": [
+        { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 0 } }
+      ],
+      "when": { "command": "AssignRole", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 1 } },
+      "then": {
+        "events": [
+          { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 1 } }
+        ]
+      }
+    },
+    {
+      "name": "Assigning the system role is accepted",
+      "given": [],
+      "when": { "command": "AssignRole", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 3 } },
+      "then": {
+        "events": [
+          { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 3 } }
+        ]
+      }
+    },
+    {
+      "name": "A revoked role can be assigned again",
+      "given": [
+        { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } },
+        { "type": "RoleRevoked", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } }
+      ],
+      "when": { "command": "AssignRole", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } },
+      "then": {
+        "events": [
+          { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } }
+        ]
+      }
+    },
+    {
+      "name": "Assigning a role to the nil user id is rejected",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "AssignRole", "data": { "user_id": "00000000-0000-0000-0000-000000000000", "role": 2 } },
+      "then": { "rejected": { "code": "empty_id", "message": "Cannot assign a role to an empty user id." } }
+    },
+    {
+      "name": "Assigning a role the user already holds is rejected",
+      "invariant": "role_held_once",
+      "given": [
+        { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } }
+      ],
+      "when": { "command": "AssignRole", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } },
+      "then": { "rejected": { "code": "role_already_held", "message": "User c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3 already holds role Admin." } }
+    },
+    {
+      "name": "Revoking a held role records the revocation",
+      "given": [
+        { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 1 } }
+      ],
+      "when": { "command": "RevokeRole", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 1 } },
+      "then": {
+        "events": [
+          { "type": "RoleRevoked", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 1 } }
+        ]
+      }
+    },
+    {
+      "name": "Revoking one role leaves the user's other roles in place",
+      "given": [
+        { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 0 } },
+        { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 1 } },
+        { "type": "RoleRevoked", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 0 } }
+      ],
+      "when": { "command": "RevokeRole", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 1 } },
+      "then": {
+        "events": [
+          { "type": "RoleRevoked", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 1 } }
+        ]
+      }
+    },
+    {
+      "name": "An assignment repeated in history counts once, so one revocation removes the role",
+      "given": [
+        { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } },
+        { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } },
+        { "type": "RoleRevoked", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } }
+      ],
+      "when": { "command": "AssignRole", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } },
+      "then": {
+        "events": [
+          { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } }
+        ]
+      }
+    },
+    {
+      "name": "A revocation in history of a role never held leaves the other roles in place",
+      "given": [
+        { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 0 } },
+        { "type": "RoleRevoked", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } }
+      ],
+      "when": { "command": "RevokeRole", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 0 } },
+      "then": {
+        "events": [
+          { "type": "RoleRevoked", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 0 } }
+        ]
+      }
+    },
+    {
+      "name": "Revoking a role the user does not hold is rejected",
+      "invariant": "revoke_requires_role",
+      "given": [
+        { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 0 } }
+      ],
+      "when": { "command": "RevokeRole", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } },
+      "then": { "rejected": { "code": "role_not_held", "message": "User c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3 does not hold role Admin." } }
+    },
+    {
+      "name": "Revoking a role twice is rejected as a role the user does not hold",
+      "invariant": "revoke_requires_role",
+      "given": [
+        { "type": "RoleAssigned", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 1 } },
+        { "type": "RoleRevoked", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 1 } }
+      ],
+      "when": { "command": "RevokeRole", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 1 } },
+      "then": { "rejected": { "code": "role_not_held", "message": "User c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3 does not hold role Support." } }
+    },
+    {
+      "name": "Revoking from a user who was never assigned a role is rejected",
+      "invariant": "user_roles_must_exist",
+      "given": [],
+      "when": { "command": "RevokeRole", "data": { "user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "role": 2 } },
+      "then": { "rejected": { "code": "not_created", "message": "UserRoles must be created before it can be changed." } }
+    }
+  ]
+}

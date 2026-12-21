@@ -1,0 +1,17 @@
+# Rust build output
+/target/
+
+# .NET build output from the C# programs under tools/
+bin/
+obj/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db

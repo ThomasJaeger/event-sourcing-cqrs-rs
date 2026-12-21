@@ -1,0 +1,590 @@
+{
+  "aggregate": "Inventory",
+  "defaults": { "now": "2026-03-14T10:00:00Z", "source": "Api" },
+  "invariants": [
+    { "id": "inventory_created_once", "rule": "An inventory id can be created only once." },
+    { "id": "inventory_must_exist", "rule": "Every command except CreateInventory needs an inventory that has already been created." },
+    { "id": "ids_not_empty", "rule": "Inventory, order, and reservation line ids must not be the nil UUID." },
+    { "id": "required_text_present", "rule": "Required text must contain a character other than whitespace and must not contain a NUL character." },
+    { "id": "adjustment_not_zero", "rule": "An adjustment must change the stock, so its delta cannot be zero." },
+    { "id": "total_within_range", "rule": "The total adjusted stock cannot exceed 2147483647 units." },
+    { "id": "available_never_negative", "rule": "An adjustment cannot take the available stock, the adjusted total less every active reservation, below zero." },
+    { "id": "reservation_quantity_positive", "rule": "A reservation quantity must be greater than zero." },
+    { "id": "one_reservation_per_line", "rule": "A line can hold only one active reservation at a time." },
+    { "id": "reserve_within_available", "rule": "A reservation cannot take more than the available stock." },
+    { "id": "release_requires_reservation", "rule": "Only a line with an active reservation can be released." }
+  ],
+  "scenarios": [
+    {
+      "name": "Creating an inventory records it against its SKU",
+      "given": [],
+      "when": { "command": "CreateInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001" } },
+      "then": {
+        "events": [
+          { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "A SKU is recorded exactly as given, surrounding spaces included",
+      "given": [],
+      "when": { "command": "CreateInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "  SKU-1001 " } },
+      "then": {
+        "events": [
+          { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "  SKU-1001 ", "created_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Creating an inventory that already exists is rejected",
+      "invariant": "inventory_created_once",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "command": "CreateInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001" } },
+      "then": { "rejected": { "code": "already_created", "message": "Inventory 4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34 is already created." } }
+    },
+    {
+      "name": "Creating an inventory that already exists is rejected before its fields are validated",
+      "invariant": "inventory_created_once",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "command": "CreateInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "" } },
+      "then": { "rejected": { "code": "already_created", "message": "Inventory 4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34 is already created." } }
+    },
+    {
+      "name": "Creating an inventory with the nil inventory id is rejected",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "CreateInventory", "data": { "inventory_id": "00000000-0000-0000-0000-000000000000", "sku": "SKU-1001" } },
+      "then": { "rejected": { "code": "empty_id", "message": "Inventory id must not be empty." } }
+    },
+    {
+      "name": "Creating an inventory with an empty SKU is rejected",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "CreateInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "" } },
+      "then": { "rejected": { "code": "blank_text", "message": "Cannot create inventory: SKU must be non-empty." } }
+    },
+    {
+      "name": "Creating an inventory with a whitespace-only SKU is rejected",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "CreateInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": " \t " } },
+      "then": { "rejected": { "code": "blank_text", "message": "Cannot create inventory: SKU must be non-empty." } }
+    },
+    {
+      "name": "Creating an inventory with a SKU containing a NUL character is rejected",
+      "invariant": "required_text_present",
+      "given": [],
+      "when": { "command": "CreateInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001\u0000" } },
+      "then": { "rejected": { "code": "contains_nul", "message": "SKU must not contain a NUL character." } }
+    },
+    {
+      "name": "A nil inventory id is reported before a blank SKU",
+      "invariant": "ids_not_empty",
+      "given": [],
+      "when": { "command": "CreateInventory", "data": { "inventory_id": "00000000-0000-0000-0000-000000000000", "sku": "" } },
+      "then": { "rejected": { "code": "empty_id", "message": "Inventory id must not be empty." } }
+    },
+    {
+      "name": "Receiving stock records an upward adjustment with the inventory's SKU",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 10, "reason": "Received from supplier" } },
+      "then": {
+        "events": [
+          { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Removing stock within what is available is accepted",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": -4, "reason": "Cycle count correction" } },
+      "then": {
+        "events": [
+          { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": -4, "reason": "Cycle count correction", "adjusted_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Removing every unreserved unit is accepted",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 4, "reserved_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": -6, "reason": "Damaged in storage" } },
+      "then": {
+        "events": [
+          { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": -6, "reason": "Damaged in storage", "adjusted_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Stock released from a reservation can be removed",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 4, "reserved_utc": "2026-03-14T09:30:00Z" } },
+        { "type": "InventoryReleased", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "reason": "Order cancelled", "released_utc": "2026-03-14T09:45:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": -10, "reason": "Damaged in storage" } },
+      "then": {
+        "events": [
+          { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": -10, "reason": "Damaged in storage", "adjusted_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Raising the total to 2147483647 units is accepted",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2147483647, "reason": "Opening balance" } },
+      "then": {
+        "events": [
+          { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 2147483647, "reason": "Opening balance", "adjusted_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Adjusting an inventory that was never created is rejected",
+      "invariant": "inventory_must_exist",
+      "given": [],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 10, "reason": "Received from supplier" } },
+      "then": { "rejected": { "code": "not_created", "message": "Inventory must be created before it can be changed." } }
+    },
+    {
+      "name": "An inventory that was never created is reported before a zero delta",
+      "invariant": "inventory_must_exist",
+      "given": [],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 0, "reason": "" } },
+      "then": { "rejected": { "code": "not_created", "message": "Inventory must be created before it can be changed." } }
+    },
+    {
+      "name": "Adjusting by zero is rejected",
+      "invariant": "adjustment_not_zero",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 0, "reason": "Recount" } },
+      "then": { "rejected": { "code": "zero_adjustment", "message": "Cannot adjust inventory SKU-1001: delta must be non-zero." } }
+    },
+    {
+      "name": "A zero delta is reported before a blank reason",
+      "invariant": "adjustment_not_zero",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 0, "reason": "" } },
+      "then": { "rejected": { "code": "zero_adjustment", "message": "Cannot adjust inventory SKU-1001: delta must be non-zero." } }
+    },
+    {
+      "name": "Adjusting with a blank reason is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 5, "reason": "  " } },
+      "then": { "rejected": { "code": "blank_text", "message": "Cannot adjust inventory SKU-1001: reason must be non-empty." } }
+    },
+    {
+      "name": "Adjusting with a reason containing a NUL character is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 5, "reason": "Recount\u0000" } },
+      "then": { "rejected": { "code": "contains_nul", "message": "Adjustment reason must not contain a NUL character." } }
+    },
+    {
+      "name": "A blank reason is reported before a removal that exceeds the available stock",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": -5, "reason": "" } },
+      "then": { "rejected": { "code": "blank_text", "message": "Cannot adjust inventory SKU-1001: reason must be non-empty." } }
+    },
+    {
+      "name": "A blank reason is reported before a total past the supported range",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 2147483647, "reason": "Opening balance", "adjusted_utc": "2026-03-10T08:05:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "" } },
+      "then": { "rejected": { "code": "blank_text", "message": "Cannot adjust inventory SKU-1001: reason must be non-empty." } }
+    },
+    {
+      "name": "A NUL character in the reason is reported before a removal that exceeds the available stock",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": -5, "reason": "Recount\u0000" } },
+      "then": { "rejected": { "code": "contains_nul", "message": "Adjustment reason must not contain a NUL character." } }
+    },
+    {
+      "name": "Removing stock from an inventory that holds none is rejected",
+      "invariant": "available_never_negative",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": -1, "reason": "Damaged in storage" } },
+      "then": { "rejected": { "code": "adjustment_exceeds_available", "message": "Cannot adjust inventory SKU-1001 by -1: would make available stock negative." } }
+    },
+    {
+      "name": "Removing reserved stock is rejected",
+      "invariant": "available_never_negative",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 4, "reserved_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": -7, "reason": "Damaged in storage" } },
+      "then": { "rejected": { "code": "adjustment_exceeds_available", "message": "Cannot adjust inventory SKU-1001 by -7: would make available stock negative." } }
+    },
+    {
+      "name": "Every active reservation counts against a removal",
+      "invariant": "available_never_negative",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "reserved_utc": "2026-03-14T09:30:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "2d9a7c41-6e3b-4f58-b1c0-8a4e5f6d7b92", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-1001", "quantity": 4, "reserved_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": -4, "reason": "Damaged in storage" } },
+      "then": { "rejected": { "code": "adjustment_exceeds_available", "message": "Cannot adjust inventory SKU-1001 by -4: would make available stock negative." } }
+    },
+    {
+      "name": "The most negative delta is refused like any removal that exceeds the stock",
+      "invariant": "available_never_negative",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 2147483647, "reason": "Opening balance", "adjusted_utc": "2026-03-10T08:05:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": -2147483648, "reason": "Write-off" } },
+      "then": { "rejected": { "code": "adjustment_exceeds_available", "message": "Cannot adjust inventory SKU-1001 by -2147483648: would make available stock negative." } }
+    },
+    {
+      "name": "Raising the total past 2147483647 units is rejected",
+      "invariant": "total_within_range",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 2147483647, "reason": "Opening balance", "adjusted_utc": "2026-03-10T08:05:00Z" } }
+      ],
+      "when": { "command": "AdjustInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Received from supplier" } },
+      "then": { "rejected": { "code": "quantity_out_of_range", "message": "Inventory quantity exceeds the supported range." } }
+    },
+    {
+      "name": "Reserving available stock for an order line records the reservation",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "quantity": 4 } },
+      "then": {
+        "events": [
+          { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 4, "reserved_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Reserving exactly the available stock is accepted",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 4, "reserved_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "quantity": 6 } },
+      "then": {
+        "events": [
+          { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-1001", "quantity": 6, "reserved_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Stock released from a reservation can be reserved again",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 5, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 5, "reserved_utc": "2026-03-14T09:30:00Z" } },
+        { "type": "InventoryReleased", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "reason": "Order cancelled", "released_utc": "2026-03-14T09:45:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "2d9a7c41-6e3b-4f58-b1c0-8a4e5f6d7b92", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "quantity": 5 } },
+      "then": {
+        "events": [
+          { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "2d9a7c41-6e3b-4f58-b1c0-8a4e5f6d7b92", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-1001", "quantity": 5, "reserved_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "A line can be reserved again after its reservation is released",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "reserved_utc": "2026-03-14T09:30:00Z" } },
+        { "type": "InventoryReleased", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "reason": "Order cancelled", "released_utc": "2026-03-14T09:45:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "quantity": 3 } },
+      "then": {
+        "events": [
+          { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3, "reserved_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Reserving from an inventory that was never created is rejected",
+      "invariant": "inventory_must_exist",
+      "given": [],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "quantity": 1 } },
+      "then": { "rejected": { "code": "not_created", "message": "Inventory must be created before it can be changed." } }
+    },
+    {
+      "name": "An inventory that was never created is reported before a nil order id",
+      "invariant": "inventory_must_exist",
+      "given": [],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "00000000-0000-0000-0000-000000000000", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "quantity": 1 } },
+      "then": { "rejected": { "code": "not_created", "message": "Inventory must be created before it can be changed." } }
+    },
+    {
+      "name": "Reserving for the nil order id is rejected",
+      "invariant": "ids_not_empty",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "00000000-0000-0000-0000-000000000000", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "quantity": 1 } },
+      "then": { "rejected": { "code": "empty_id", "message": "Order id must not be empty." } }
+    },
+    {
+      "name": "Reserving for the nil line id is rejected",
+      "invariant": "ids_not_empty",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "00000000-0000-0000-0000-000000000000", "quantity": 1 } },
+      "then": { "rejected": { "code": "empty_id", "message": "Reservation line id must not be empty." } }
+    },
+    {
+      "name": "A nil order id is reported before a nil line id",
+      "invariant": "ids_not_empty",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "00000000-0000-0000-0000-000000000000", "line_id": "00000000-0000-0000-0000-000000000000", "quantity": 1 } },
+      "then": { "rejected": { "code": "empty_id", "message": "Order id must not be empty." } }
+    },
+    {
+      "name": "A nil line id is reported before a quantity that is not positive",
+      "invariant": "ids_not_empty",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "00000000-0000-0000-0000-000000000000", "quantity": 0 } },
+      "then": { "rejected": { "code": "empty_id", "message": "Reservation line id must not be empty." } }
+    },
+    {
+      "name": "Reserving a zero quantity is rejected",
+      "invariant": "reservation_quantity_positive",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "quantity": 0 } },
+      "then": { "rejected": { "code": "quantity_not_positive", "message": "Cannot reserve from inventory SKU-1001: quantity must be positive." } }
+    },
+    {
+      "name": "Reserving a negative quantity is rejected",
+      "invariant": "reservation_quantity_positive",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "quantity": -1 } },
+      "then": { "rejected": { "code": "quantity_not_positive", "message": "Cannot reserve from inventory SKU-1001: quantity must be positive." } }
+    },
+    {
+      "name": "A quantity that is not positive is reported before a line that is already reserved",
+      "invariant": "reservation_quantity_positive",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "reserved_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "quantity": 0 } },
+      "then": { "rejected": { "code": "quantity_not_positive", "message": "Cannot reserve from inventory SKU-1001: quantity must be positive." } }
+    },
+    {
+      "name": "Reserving a line that already holds a reservation is rejected",
+      "invariant": "one_reservation_per_line",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "reserved_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "quantity": 1 } },
+      "then": { "rejected": { "code": "line_already_reserved", "message": "Cannot reserve from inventory SKU-1001: line 0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384 already has an active reservation." } }
+    },
+    {
+      "name": "Reserving a line already reserved under another order is rejected",
+      "invariant": "one_reservation_per_line",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "2d9a7c41-6e3b-4f58-b1c0-8a4e5f6d7b92", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "reserved_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "quantity": 1 } },
+      "then": { "rejected": { "code": "line_already_reserved", "message": "Cannot reserve from inventory SKU-1001: line 0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384 already has an active reservation." } }
+    },
+    {
+      "name": "A line that is already reserved is reported before a shortage",
+      "invariant": "one_reservation_per_line",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 5, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 5, "reserved_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "quantity": 1 } },
+      "then": { "rejected": { "code": "line_already_reserved", "message": "Cannot reserve from inventory SKU-1001: line 0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384 already has an active reservation." } }
+    },
+    {
+      "name": "Reserving more than the available stock is rejected",
+      "invariant": "reserve_within_available",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 4, "reserved_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "quantity": 7 } },
+      "then": { "rejected": { "code": "insufficient_stock", "message": "Cannot reserve 7 units of SKU-1001 for line 5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39: only 6 available." } }
+    },
+    {
+      "name": "Reserving from an inventory that never received stock is rejected",
+      "invariant": "reserve_within_available",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "quantity": 1 } },
+      "then": { "rejected": { "code": "insufficient_stock", "message": "Cannot reserve 1 units of SKU-1001 for line 0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384: only 0 available." } }
+    },
+    {
+      "name": "Stock removed by an adjustment is no longer available to reserve",
+      "invariant": "reserve_within_available",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": -8, "reason": "Damaged in storage", "adjusted_utc": "2026-03-10T08:05:00Z" } }
+      ],
+      "when": { "command": "ReserveInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "quantity": 3 } },
+      "then": { "rejected": { "code": "insufficient_stock", "message": "Cannot reserve 3 units of SKU-1001 for line 0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384: only 2 available." } }
+    },
+    {
+      "name": "Releasing a line's reservation records the order it was reserved for",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "reserved_utc": "2026-03-14T09:30:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "2d9a7c41-6e3b-4f58-b1c0-8a4e5f6d7b92", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-1001", "quantity": 3, "reserved_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "ReleaseInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "reason": "Order cancelled" } },
+      "then": {
+        "events": [
+          { "type": "InventoryReleased", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "2d9a7c41-6e3b-4f58-b1c0-8a4e5f6d7b92", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "reason": "Order cancelled", "released_utc": "2026-03-14T10:00:00Z" } }
+        ]
+      }
+    },
+    {
+      "name": "Releasing from an inventory that was never created is rejected",
+      "invariant": "inventory_must_exist",
+      "given": [],
+      "when": { "command": "ReleaseInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "reason": "Order cancelled" } },
+      "then": { "rejected": { "code": "not_created", "message": "Inventory must be created before it can be changed." } }
+    },
+    {
+      "name": "Releasing with a blank reason is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "reserved_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "ReleaseInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "reason": "" } },
+      "then": { "rejected": { "code": "blank_text", "message": "Cannot release reservation from inventory SKU-1001: reason must be non-empty." } }
+    },
+    {
+      "name": "Releasing with a reason containing a NUL character is rejected",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "reserved_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "ReleaseInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "reason": "Order cancelled\u0000" } },
+      "then": { "rejected": { "code": "contains_nul", "message": "Release reason must not contain a NUL character." } }
+    },
+    {
+      "name": "A blank reason is reported before a line with no active reservation",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "command": "ReleaseInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "reason": " " } },
+      "then": { "rejected": { "code": "blank_text", "message": "Cannot release reservation from inventory SKU-1001: reason must be non-empty." } }
+    },
+    {
+      "name": "A NUL character in the reason is reported before a line with no active reservation",
+      "invariant": "required_text_present",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "command": "ReleaseInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "reason": "Order cancelled\u0000" } },
+      "then": { "rejected": { "code": "contains_nul", "message": "Release reason must not contain a NUL character." } }
+    },
+    {
+      "name": "Releasing a line with no active reservation is rejected",
+      "invariant": "release_requires_reservation",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "reserved_utc": "2026-03-14T09:30:00Z" } }
+      ],
+      "when": { "command": "ReleaseInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "reason": "Order cancelled" } },
+      "then": { "rejected": { "code": "no_active_reservation", "message": "Cannot release reservation from inventory SKU-1001: line 5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39 has no active reservation." } }
+    },
+    {
+      "name": "Releasing a line twice is rejected",
+      "invariant": "release_requires_reservation",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } },
+        { "type": "InventoryReserved", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2, "reserved_utc": "2026-03-14T09:30:00Z" } },
+        { "type": "InventoryReleased", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "reason": "Order cancelled", "released_utc": "2026-03-14T09:45:00Z" } }
+      ],
+      "when": { "command": "ReleaseInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "reason": "Order cancelled" } },
+      "then": { "rejected": { "code": "no_active_reservation", "message": "Cannot release reservation from inventory SKU-1001: line 0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384 has no active reservation." } }
+    },
+    {
+      "name": "Releasing the nil line id is rejected because no reservation can hold it",
+      "invariant": "release_requires_reservation",
+      "given": [
+        { "type": "InventoryCreated", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+        { "type": "InventoryAdjusted", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T08:05:00Z" } }
+      ],
+      "when": { "command": "ReleaseInventory", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "line_id": "00000000-0000-0000-0000-000000000000", "reason": "Order cancelled" } },
+      "then": { "rejected": { "code": "no_active_reservation", "message": "Cannot release reservation from inventory SKU-1001: line 00000000-0000-0000-0000-000000000000 has no active reservation." } }
+    }
+  ]
+}
