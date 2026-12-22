@@ -26,7 +26,8 @@ The Rust implementation writes and reads the C# wire format exactly.
   decimal's own text, so its scale survives (12.50 stays 12.50) and so do 18 significant digits.
   Readers use `amount` and `currency.code` and ignore the rest.
 - **Timestamps.** ISO 8601 UTC with `Z`, up to seven fractional digits (100 ns ticks), trailing
-  zeros trimmed, no fraction when it is zero.
+  zeros trimmed, no fraction when it is zero. The range is a .NET `DateTime`'s, years 1 to 9999
+  in UTC: text outside it is refused, as System.Text.Json refuses it.
 - **Identifiers.** GUIDs lowercase and hyphenated in JSON. Stream ids `{prefix}:{id:N}` for the
   default tenant and `{prefix}:{tenant:N}:{id:N}` otherwise. An aggregate's prefix is its C#
   class name in lowercase, with nothing between the words: `userroles` for UserRoles.
@@ -36,6 +37,14 @@ The Rust implementation writes and reads the C# wire format exactly.
   keeps the C# ledger: same table, same rows, same SHA-256 checksums, same advisory lock key.
   Appends take the same transaction-scoped lock key, so global positions rise in commit order no
   matter which implementation writes.
+- **Instants in columns.** A `TIMESTAMPTZ` holds whole microseconds from 2000-01-01, the finer
+  ticks dropped toward that instant, and `DateTime.MinValue` and `DateTime.MaxValue` as
+  `-infinity` and `infinity`, which is what Npgsql writes and how it reads them back.
+  `event_store_postgres::Timestamptz` carries every instant column that way, the event store's
+  and every read model's, so a row at either endpoint reads the same on both sides. It reads the
+  text form too, in any session time zone: a zone's local mean time shows early instants with
+  offsets to the second, such as `0001-12-31 16:07:02-07:52:58 BC`, and the codec parses those
+  rather than leaving them to sqlx, whose text parser expects a UTC session.
 
 `tools/csharp-wire-fixtures` generates `fixtures/wire/csharp` from the C# types themselves. Those
 files are the test oracle: the Rust codec must decode each one and re-encode it to the same JSON,
@@ -57,11 +66,22 @@ crate checks its prefixes against that file.
   - C# escapes non-ASCII and HTML-sensitive characters as `\uXXXX`. serde_json writes UTF-8.
     PostgreSQL's `jsonb` stores both as the same value, so nothing observable changes there. A
     store that keeps JSON as text, such as the C# SQL Server adapter, would need byte-level parity.
-    That work belongs to a Rust SQL Server adapter, which does not exist yet.
+    The amendment below gives such a store C#'s bytes.
   - C# fills a missing payload field with its default value. Rust refuses the payload as
     malformed. Both skip unknown fields.
+  - C# fills a missing metadata member with its default too, so it reads `{}` as an event of the
+    default tenant with empty ids and no source. Rust refuses metadata that lacks any member but
+    `tenant_id`, `idempotency_key` and `command_fingerprint`, as it refuses such a payload. An
+    order's history shows the difference: C# replays the event, and Rust answers that the history
+    cannot be rebuilt (ADR 0011).
   - Rust refuses to append an event whose timestamp is finer than a microsecond, where Npgsql
-    would truncate it without a word. The Rust clock already truncates to microseconds.
+    would truncate it without a word. The Rust clock already truncates to microseconds. The rule
+    covers `DateTime.MaxValue`, which Npgsql would store whole as `infinity`: Rust reads such a
+    row, as `Timestamp::MAX`, but never writes one.
+  - Near PostgreSQL's last representable instant, in year 294276, Npgsql 9.0.3's tick
+    arithmetic overflows and reads the value as an instant in December 1999. Rust refuses it as
+    outside the instants a `DateTime` holds, as both sides refuse any finite value past year
+    9999 that does not overflow. Neither side writes such an instant.
   - A second creation command for an existing id is a domain rejection in Rust, checked before
     anything else: `already_drafted`, `already_created`, `already_scheduled`,
     `already_authorized`. C# leaves it to the event store's concurrency check, which runs after
@@ -76,3 +96,20 @@ crate checks its prefixes against that file.
     reservation for one line replaces the first in Rust, where C# keeps both. An adjusted total
     past the 32-bit range saturates in Rust, where C# wraps around. The aggregate refuses both
     before they are recorded (`one_reservation_per_line`, `total_within_range`).
+
+## Amendment: C#'s bytes for a store that keeps text (December 2026)
+
+The SQL Server event store (ADR 0014) keeps JSON as text, so the first recorded difference
+matters there. `kernel::as_system_text_json` rewrites the text serde_json writes into the text
+System.Text.Json writes under the C# event store's encoder: compact, every character outside
+ASCII and each of `"&'+<>` and the backtick escaped as an uppercase `\uXXXX`, a character beyond
+the Basic Multilingual Plane as its surrogate pair, and the short escapes C# keeps for a
+backspace, tab, line feed, form feed and carriage return. Member order and the text of a number
+are already C#'s, and it changes neither. A store that keeps text runs every payload, metadata
+document and command payload through it before writing, so every stored document is ASCII.
+
+`tools/csharp-wire-fixtures` now writes `JsonEscaping.json`, a string holding every kind of
+character, and the kernel's wire test compares the rewrite with it byte for byte. Every domain and
+workflow wire test also compares the rewrite of each Rust encoding with C#'s fixture, byte for
+byte, beside the comparison as JSON values it already made. PostgreSQL still receives serde_json's
+text, because `jsonb` keeps the value.

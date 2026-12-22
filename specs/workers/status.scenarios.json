@@ -1,0 +1,245 @@
+{
+  "report": "worker-status",
+  "description": "What `workers --status` prints and exits with for a state of the four tables it reads, the outbox, the delay queue, their quarantines and the projection checkpoints, as C#'s `Workers --status` does on the PostgreSQL provider. `given` lists each table's rows, the outbox's in the order they were enqueued, and names the setting `WorkerHealth:AlertAfterSeconds` when it is set. The report is compared member by member in the order written, which is the order System.Text.Json writes C#'s `WorkerHealth` record with its web options. A runner fills every column the scenario leaves out with a value no rule reads. A command's due time is compared with the database's clock, so every due time here lies before the date these scenarios were written or long after it.",
+  "defaults": { "observed_utc": "2026-03-14T10:00:00Z" },
+  "rules": [
+    { "id": "an_idle_worker_exits_0", "rule": "With no unsent outbox row, no command overdue and nothing in either quarantine, the worker is Idle and needs no attention, and the status exits 0, however long ago a projection last delivered." },
+    { "id": "pending_work_is_processing", "rule": "An unsent outbox row, or an overdue command, younger than the alert threshold reads as Processing, which needs no attention and exits 0." },
+    { "id": "work_older_than_the_threshold_needs_attention", "rule": "An unsent outbox row enqueued, or a command due, the alert threshold or more before the observation reads as Attention, and the status exits 2. An age equal to the threshold already needs attention. The threshold is 60 seconds unless WorkerHealth:AlertAfterSeconds names a number of seconds." },
+    { "id": "a_quarantined_row_needs_attention", "rule": "Any row in the outbox's quarantine or in the delay queue's reads as Attention and exits 2, whatever else the tables hold, and the report counts each quarantine's rows." },
+    { "id": "the_oldest_unsent_row_is_the_head", "rule": "The dispatch's head is the unsent outbox row first in the order rows were enqueued, even while it waits out a retry and even when a later row carries a lower position. The report gives its position, its enqueued time, its attempts and when it is retried, and the latest time any row was sent as the last success. A sent row is never pending, and with no unsent row the head's members are null." },
+    { "id": "only_a_command_due_and_undone_is_overdue", "rule": "A command is overdue when the database's clock has reached its due time and it was neither dispatched nor cancelled. The report counts the overdue commands and gives the earliest due time among them. A command due later, dispatched or cancelled plays no part." },
+    { "id": "an_age_is_never_negative", "rule": "An age is the observation less the time it runs from: the head's enqueued time for the dispatch, the earliest due time for the delay queue. A time later than the observation ages zero, and with nothing to age the age is null." },
+    { "id": "every_checkpoint_is_listed_by_name", "rule": "The consumers are every projection checkpoint in the order of their names, each with its position and the last time it delivered, null when it has delivered nothing since the column arrived. A checkpoint plays no part in the status." }
+  ],
+  "scenarios": [
+    {
+      "name": "A worker with nothing pending, overdue or quarantined is Idle and exits 0",
+      "rule": "an_idle_worker_exits_0",
+      "given": {
+        "outbox": [
+          { "global_position": 1, "enqueued_utc": "2026-03-14T09:00:00Z", "sent_utc": "2026-03-14T09:00:01Z", "attempt_count": 0, "next_attempt_at": null }
+        ],
+        "delayed_commands": [
+          { "fire_at_utc": "2026-03-14T09:30:00Z", "dispatched_at_utc": "2026-03-14T09:30:01Z", "cancelled_at_utc": null },
+          { "fire_at_utc": "2026-03-14T09:40:00Z", "dispatched_at_utc": null, "cancelled_at_utc": "2026-03-14T09:35:00Z" },
+          { "fire_at_utc": "2099-01-01T00:00:00Z", "dispatched_at_utc": null, "cancelled_at_utc": null }
+        ],
+        "checkpoints": [
+          { "projection_name": "order-list", "position": 1, "last_success_utc": "2020-01-01T00:00:00Z" }
+        ]
+      },
+      "then": {
+        "exit_code": 0,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "00:01:00", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": null, "pendingSinceUtc": null, "lastSuccessUtc": "2026-03-14T09:00:01+00:00", "quarantined": 0, "attempts": null, "retryAtUtc": null, "incomplete": false }, "scheduled": { "overdue": 0, "oldestDueUtc": null, "quarantined": 0 }, "consumers": [{ "name": "order-list", "position": 1, "lastSuccessUtc": "2020-01-01T00:00:00+00:00" }], "oldestDispatchAge": null, "oldestOverdueAge": null, "needsAttention": false, "status": "Idle" }
+      }
+    },
+    {
+      "name": "A database nothing has run against is Idle, with no last success and no consumers",
+      "rule": "an_idle_worker_exits_0",
+      "given": {},
+      "then": {
+        "exit_code": 0,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "00:01:00", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": null, "pendingSinceUtc": null, "lastSuccessUtc": null, "quarantined": 0, "attempts": null, "retryAtUtc": null, "incomplete": false }, "scheduled": { "overdue": 0, "oldestDueUtc": null, "quarantined": 0 }, "consumers": [], "oldestDispatchAge": null, "oldestOverdueAge": null, "needsAttention": false, "status": "Idle" }
+      }
+    },
+    {
+      "name": "An unsent row younger than the threshold is Processing and exits 0",
+      "rule": "pending_work_is_processing",
+      "given": {
+        "outbox": [
+          { "global_position": 1, "enqueued_utc": "2026-03-14T09:57:00Z", "sent_utc": "2026-03-14T09:58:00Z", "attempt_count": 0, "next_attempt_at": null },
+          { "global_position": 2, "enqueued_utc": "2026-03-14T09:59:30.25Z", "sent_utc": null, "attempt_count": 0, "next_attempt_at": null }
+        ]
+      },
+      "then": {
+        "exit_code": 0,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "00:01:00", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": 2, "pendingSinceUtc": "2026-03-14T09:59:30.25+00:00", "lastSuccessUtc": "2026-03-14T09:58:00+00:00", "quarantined": 0, "attempts": 0, "retryAtUtc": null, "incomplete": false }, "scheduled": { "overdue": 0, "oldestDueUtc": null, "quarantined": 0 }, "consumers": [], "oldestDispatchAge": "00:00:29.7500000", "oldestOverdueAge": null, "needsAttention": false, "status": "Processing" }
+      }
+    },
+    {
+      "name": "A command overdue for less than the threshold is Processing and exits 0",
+      "rule": "pending_work_is_processing",
+      "given": {
+        "delayed_commands": [
+          { "fire_at_utc": "2026-03-14T09:59:30Z", "dispatched_at_utc": null, "cancelled_at_utc": null }
+        ]
+      },
+      "then": {
+        "exit_code": 0,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "00:01:00", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": null, "pendingSinceUtc": null, "lastSuccessUtc": null, "quarantined": 0, "attempts": null, "retryAtUtc": null, "incomplete": false }, "scheduled": { "overdue": 1, "oldestDueUtc": "2026-03-14T09:59:30+00:00", "quarantined": 0 }, "consumers": [], "oldestDispatchAge": null, "oldestOverdueAge": "00:00:30", "needsAttention": false, "status": "Processing" }
+      }
+    },
+    {
+      "name": "An unsent row enqueued exactly the threshold ago needs attention and exits 2",
+      "rule": "work_older_than_the_threshold_needs_attention",
+      "given": {
+        "outbox": [
+          { "global_position": 4, "enqueued_utc": "2026-03-14T09:59:00Z", "sent_utc": null, "attempt_count": 1, "next_attempt_at": "2026-03-14T10:00:02Z" }
+        ]
+      },
+      "then": {
+        "exit_code": 2,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "00:01:00", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": 4, "pendingSinceUtc": "2026-03-14T09:59:00+00:00", "lastSuccessUtc": null, "quarantined": 0, "attempts": 1, "retryAtUtc": "2026-03-14T10:00:02+00:00", "incomplete": false }, "scheduled": { "overdue": 0, "oldestDueUtc": null, "quarantined": 0 }, "consumers": [], "oldestDispatchAge": "00:01:00", "oldestOverdueAge": null, "needsAttention": true, "status": "Attention" }
+      }
+    },
+    {
+      "name": "An unsent row a microsecond younger than the threshold is still Processing",
+      "rule": "work_older_than_the_threshold_needs_attention",
+      "given": {
+        "outbox": [
+          { "global_position": 4, "enqueued_utc": "2026-03-14T09:59:00.000001Z", "sent_utc": null, "attempt_count": 0, "next_attempt_at": null }
+        ]
+      },
+      "then": {
+        "exit_code": 0,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "00:01:00", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": 4, "pendingSinceUtc": "2026-03-14T09:59:00.000001+00:00", "lastSuccessUtc": null, "quarantined": 0, "attempts": 0, "retryAtUtc": null, "incomplete": false }, "scheduled": { "overdue": 0, "oldestDueUtc": null, "quarantined": 0 }, "consumers": [], "oldestDispatchAge": "00:00:59.9999990", "oldestOverdueAge": null, "needsAttention": false, "status": "Processing" }
+      }
+    },
+    {
+      "name": "A command overdue for the threshold needs attention and exits 2",
+      "rule": "work_older_than_the_threshold_needs_attention",
+      "given": {
+        "delayed_commands": [
+          { "fire_at_utc": "2026-03-14T09:59:00Z", "dispatched_at_utc": null, "cancelled_at_utc": null }
+        ]
+      },
+      "then": {
+        "exit_code": 2,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "00:01:00", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": null, "pendingSinceUtc": null, "lastSuccessUtc": null, "quarantined": 0, "attempts": null, "retryAtUtc": null, "incomplete": false }, "scheduled": { "overdue": 1, "oldestDueUtc": "2026-03-14T09:59:00+00:00", "quarantined": 0 }, "consumers": [], "oldestDispatchAge": null, "oldestOverdueAge": "00:01:00", "needsAttention": true, "status": "Attention" }
+      }
+    },
+    {
+      "name": "The threshold is the number of seconds WorkerHealth:AlertAfterSeconds names",
+      "rule": "work_older_than_the_threshold_needs_attention",
+      "given": {
+        "alert_after_seconds": "5",
+        "outbox": [
+          { "global_position": 9, "enqueued_utc": "2026-03-14T09:59:54Z", "sent_utc": null, "attempt_count": 0, "next_attempt_at": null }
+        ]
+      },
+      "then": {
+        "exit_code": 2,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "00:00:05", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": 9, "pendingSinceUtc": "2026-03-14T09:59:54+00:00", "lastSuccessUtc": null, "quarantined": 0, "attempts": 0, "retryAtUtc": null, "incomplete": false }, "scheduled": { "overdue": 0, "oldestDueUtc": null, "quarantined": 0 }, "consumers": [], "oldestDispatchAge": "00:00:06", "oldestOverdueAge": null, "needsAttention": true, "status": "Attention" }
+      }
+    },
+    {
+      "name": "A threshold of more than a day leaves day-old work Processing",
+      "rule": "work_older_than_the_threshold_needs_attention",
+      "given": {
+        "alert_after_seconds": "090000",
+        "outbox": [
+          { "global_position": 9, "enqueued_utc": "2026-03-13T10:00:00Z", "sent_utc": null, "attempt_count": 0, "next_attempt_at": null }
+        ]
+      },
+      "then": {
+        "exit_code": 0,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "1.01:00:00", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": 9, "pendingSinceUtc": "2026-03-13T10:00:00+00:00", "lastSuccessUtc": null, "quarantined": 0, "attempts": 0, "retryAtUtc": null, "incomplete": false }, "scheduled": { "overdue": 0, "oldestDueUtc": null, "quarantined": 0 }, "consumers": [], "oldestDispatchAge": "1.00:00:00", "oldestOverdueAge": null, "needsAttention": false, "status": "Processing" }
+      }
+    },
+    {
+      "name": "A row in the outbox's quarantine needs attention and exits 2",
+      "rule": "a_quarantined_row_needs_attention",
+      "given": {
+        "outbox_quarantine": 2
+      },
+      "then": {
+        "exit_code": 2,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "00:01:00", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": null, "pendingSinceUtc": null, "lastSuccessUtc": null, "quarantined": 2, "attempts": null, "retryAtUtc": null, "incomplete": false }, "scheduled": { "overdue": 0, "oldestDueUtc": null, "quarantined": 0 }, "consumers": [], "oldestDispatchAge": null, "oldestOverdueAge": null, "needsAttention": true, "status": "Attention" }
+      }
+    },
+    {
+      "name": "A row in the delay queue's quarantine needs attention while fresh work is Processing",
+      "rule": "a_quarantined_row_needs_attention",
+      "given": {
+        "outbox": [
+          { "global_position": 3, "enqueued_utc": "2026-03-14T09:59:59Z", "sent_utc": null, "attempt_count": 0, "next_attempt_at": null }
+        ],
+        "delayed_commands_quarantine": 1
+      },
+      "then": {
+        "exit_code": 2,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "00:01:00", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": 3, "pendingSinceUtc": "2026-03-14T09:59:59+00:00", "lastSuccessUtc": null, "quarantined": 0, "attempts": 0, "retryAtUtc": null, "incomplete": false }, "scheduled": { "overdue": 0, "oldestDueUtc": null, "quarantined": 1 }, "consumers": [], "oldestDispatchAge": "00:00:01", "oldestOverdueAge": null, "needsAttention": true, "status": "Attention" }
+      }
+    },
+    {
+      "name": "The head is the first unsent row enqueued, waiting out a retry, whatever its position",
+      "rule": "the_oldest_unsent_row_is_the_head",
+      "given": {
+        "outbox": [
+          { "global_position": 1, "enqueued_utc": "2026-03-14T09:49:00Z", "sent_utc": "2026-03-14T09:50:00Z", "attempt_count": 0, "next_attempt_at": null },
+          { "global_position": 7, "enqueued_utc": "2026-03-14T09:59:40Z", "sent_utc": null, "attempt_count": 3, "next_attempt_at": "2026-03-14T10:05:00.123456Z" },
+          { "global_position": 5, "enqueued_utc": "2026-03-14T09:59:50Z", "sent_utc": null, "attempt_count": 0, "next_attempt_at": null },
+          { "global_position": 6, "enqueued_utc": "2026-03-14T09:59:51Z", "sent_utc": "2026-03-14T09:59:55.5Z", "attempt_count": 0, "next_attempt_at": null }
+        ]
+      },
+      "then": {
+        "exit_code": 0,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "00:01:00", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": 7, "pendingSinceUtc": "2026-03-14T09:59:40+00:00", "lastSuccessUtc": "2026-03-14T09:59:55.5+00:00", "quarantined": 0, "attempts": 3, "retryAtUtc": "2026-03-14T10:05:00.123456+00:00", "incomplete": false }, "scheduled": { "overdue": 0, "oldestDueUtc": null, "quarantined": 0 }, "consumers": [], "oldestDispatchAge": "00:00:20", "oldestOverdueAge": null, "needsAttention": false, "status": "Processing" }
+      }
+    },
+    {
+      "name": "A command dispatched, cancelled or due later is not overdue",
+      "rule": "only_a_command_due_and_undone_is_overdue",
+      "given": {
+        "delayed_commands": [
+          { "fire_at_utc": "2026-03-14T09:59:30Z", "dispatched_at_utc": "2026-03-14T09:59:31Z", "cancelled_at_utc": null },
+          { "fire_at_utc": "2026-03-14T09:59:45Z", "dispatched_at_utc": null, "cancelled_at_utc": null },
+          { "fire_at_utc": "2026-03-14T09:59:20Z", "dispatched_at_utc": null, "cancelled_at_utc": "2026-03-14T09:59:10Z" },
+          { "fire_at_utc": "2099-01-01T00:00:00Z", "dispatched_at_utc": null, "cancelled_at_utc": null }
+        ]
+      },
+      "then": {
+        "exit_code": 0,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "00:01:00", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": null, "pendingSinceUtc": null, "lastSuccessUtc": null, "quarantined": 0, "attempts": null, "retryAtUtc": null, "incomplete": false }, "scheduled": { "overdue": 1, "oldestDueUtc": "2026-03-14T09:59:45+00:00", "quarantined": 0 }, "consumers": [], "oldestDispatchAge": null, "oldestOverdueAge": "00:00:15", "needsAttention": false, "status": "Processing" }
+      }
+    },
+    {
+      "name": "Overdue commands report their count and the earliest due time",
+      "rule": "only_a_command_due_and_undone_is_overdue",
+      "given": {
+        "delayed_commands": [
+          { "fire_at_utc": "2026-03-14T09:59:50Z", "dispatched_at_utc": null, "cancelled_at_utc": null },
+          { "fire_at_utc": "2026-03-14T09:59:40.5Z", "dispatched_at_utc": null, "cancelled_at_utc": null },
+          { "fire_at_utc": "2026-03-14T09:59:55Z", "dispatched_at_utc": null, "cancelled_at_utc": null }
+        ]
+      },
+      "then": {
+        "exit_code": 0,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "00:01:00", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": null, "pendingSinceUtc": null, "lastSuccessUtc": null, "quarantined": 0, "attempts": null, "retryAtUtc": null, "incomplete": false }, "scheduled": { "overdue": 3, "oldestDueUtc": "2026-03-14T09:59:40.5+00:00", "quarantined": 0 }, "consumers": [], "oldestDispatchAge": null, "oldestOverdueAge": "00:00:19.5000000", "needsAttention": false, "status": "Processing" }
+      }
+    },
+    {
+      "name": "A time later than the observation ages zero",
+      "rule": "an_age_is_never_negative",
+      "given": {
+        "outbox": [
+          { "global_position": 2, "enqueued_utc": "2026-03-14T10:00:05Z", "sent_utc": null, "attempt_count": 0, "next_attempt_at": null }
+        ],
+        "delayed_commands": [
+          { "fire_at_utc": "2026-06-01T00:00:00Z", "dispatched_at_utc": null, "cancelled_at_utc": null }
+        ]
+      },
+      "then": {
+        "exit_code": 0,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "00:01:00", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": 2, "pendingSinceUtc": "2026-03-14T10:00:05+00:00", "lastSuccessUtc": null, "quarantined": 0, "attempts": 0, "retryAtUtc": null, "incomplete": false }, "scheduled": { "overdue": 1, "oldestDueUtc": "2026-06-01T00:00:00+00:00", "quarantined": 0 }, "consumers": [], "oldestDispatchAge": "00:00:00", "oldestOverdueAge": "00:00:00", "needsAttention": false, "status": "Processing" }
+      }
+    },
+    {
+      "name": "Every checkpoint is listed by name with its position and last delivery",
+      "rule": "every_checkpoint_is_listed_by_name",
+      "given": {
+        "checkpoints": [
+          { "projection_name": "sku-to-inventory-id", "position": 12, "last_success_utc": "2026-03-14T09:59:58.000123Z" },
+          { "projection_name": "current-roles", "position": 3, "last_success_utc": null },
+          { "projection_name": "order-list", "position": 12, "last_success_utc": "2026-03-14T09:59:58Z" },
+          { "projection_name": "order-detail", "position": 11, "last_success_utc": "2025-12-31T23:59:59Z" }
+        ]
+      },
+      "then": {
+        "exit_code": 0,
+        "report": { "observedUtc": "2026-03-14T10:00:00+00:00", "alertAfter": "00:01:00", "dispatch": { "source": "PostgreSQL outbox", "pendingPosition": null, "pendingSinceUtc": null, "lastSuccessUtc": null, "quarantined": 0, "attempts": null, "retryAtUtc": null, "incomplete": false }, "scheduled": { "overdue": 0, "oldestDueUtc": null, "quarantined": 0 }, "consumers": [{ "name": "current-roles", "position": 3, "lastSuccessUtc": null }, { "name": "order-detail", "position": 11, "lastSuccessUtc": "2025-12-31T23:59:59+00:00" }, { "name": "order-list", "position": 12, "lastSuccessUtc": "2026-03-14T09:59:58+00:00" }, { "name": "sku-to-inventory-id", "position": 12, "lastSuccessUtc": "2026-03-14T09:59:58.000123+00:00" }], "oldestDispatchAge": null, "oldestOverdueAge": null, "needsAttention": false, "status": "Idle" }
+      }
+    }
+  ]
+}

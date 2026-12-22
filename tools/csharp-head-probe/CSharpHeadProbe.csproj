@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Sends the same raw HTTP/1.x heads to C#'s Api on Kestrel and to the Rust API host, and
+       fails when the Rust host carries out a head Kestrel refuses that ADR 0010 does not record.
+       The Api runs in process under WebApplicationFactory on a real Kestrel listener, in the
+       Production environment, with Kestrel's defaults: the Api sets no limits of its own. Both
+       hosts are given a database nothing listens on, since the route every head asks for,
+       GET /commands, needs none, so the probe needs no Docker. CSharpReferenceRoot points at a
+       checkout of the C# repository; the default assumes the two repositories sit side by
+       side. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <CSharpReferenceRoot Condition="'$(CSharpReferenceRoot)' == ''">$(MSBuildThisFileDirectory)../../../event-sourcing-cqrs</CSharpReferenceRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(CSharpReferenceRoot)/src/Hosts/Api/Hosts.Api.csproj" />
+  </ItemGroup>
+
+  <!-- The version the C# repository's tests pin. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.0" />
+  </ItemGroup>
+
+</Project>

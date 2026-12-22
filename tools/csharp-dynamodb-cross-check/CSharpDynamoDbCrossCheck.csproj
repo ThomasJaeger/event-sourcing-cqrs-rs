@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Runs C#'s DynamoDB adapter and the Rust one against one table on LocalStack in a container and
+       checks that each reads and follows what the other wrote. The Rust side is the adapter's
+       dynamodb_peer example, built first. CSharpReferenceRoot points at a checkout of the C#
+       repository; the default assumes the two repositories sit side by side. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <CSharpReferenceRoot Condition="'$(CSharpReferenceRoot)' == ''">$(MSBuildThisFileDirectory)../../../event-sourcing-cqrs</CSharpReferenceRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(CSharpReferenceRoot)/src/Application/Application.csproj" />
+    <ProjectReference Include="$(CSharpReferenceRoot)/src/ProcessManagers/ProcessManagers.csproj" />
+    <ProjectReference Include="$(CSharpReferenceRoot)/src/Infrastructure/EventStore.DynamoDb/EventStore.DynamoDb.csproj" />
+    <ProjectReference Include="$(CSharpReferenceRoot)/src/Hosts/Workers/Workers.csproj" />
+  </ItemGroup>
+
+  <!-- What every cross-check shares. -->
+  <ItemGroup>
+    <Compile Include="../csharp-cross-check/*.cs" LinkBase="Shared" />
+  </ItemGroup>
+
+  <!-- The versions the C# repository pins; its hosts bring logging at the same one. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.0" />
+    <PackageReference Include="Testcontainers" Version="4.14.0" />
+  </ItemGroup>
+
+</Project>

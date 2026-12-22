@@ -5,16 +5,21 @@
 //! pinned by its own case, because the decimal scale is part of the wire contract.
 
 use kernel::{
-    AppendError, EventMetadata, EventStore, InvalidAppend, NewEvent, RecordedEvent, StreamId,
-    StreamPrefix, TenantId, Timestamp,
+    AppendError, EventMetadata, EventStore, InvalidAppend, NewEvent, ReadError, RecordedEvent,
+    StreamId, StreamPrefix, StreamWindow, TenantId, Timestamp,
 };
 use serde_json::Value;
 use uuid::Uuid;
 
 const CONTRACT: StreamPrefix = StreamPrefix::aggregate("contract");
+const CONTRACT_WORKFLOW: StreamPrefix = StreamPrefix::process_manager("pm-contract");
 
 fn new_stream() -> StreamId {
     StreamId::new(CONTRACT, TenantId::DEFAULT, Uuid::new_v4())
+}
+
+fn new_process_manager_stream() -> StreamId {
+    StreamId::new(CONTRACT_WORKFLOW, TenantId::DEFAULT, Uuid::new_v4())
 }
 
 // A whole-microsecond instant with every microsecond digit in use, so a store that drops or
@@ -142,6 +147,56 @@ pub(crate) async fn reading_after_a_version_returns_only_the_tail<S: EventStore>
     assert!(store.read_stream(&stream, 3).await.unwrap().is_empty());
 }
 
+pub(crate) async fn a_window_holds_the_first_events_and_says_whether_more_follow<S: EventStore>(
+    store: S,
+) {
+    let stream = new_stream();
+    let other = new_stream();
+    let events = [
+        event(&stream, 1, "one"),
+        event(&stream, 2, "two"),
+        event(&stream, 3, "three"),
+    ];
+    append(&store, &stream, 0, &events).await;
+    append(&store, &other, 0, &[event(&other, 1, "elsewhere")]).await;
+
+    let short = store.read_stream_window(&stream, 2).await.unwrap();
+    assert_all_same(&short.events, &[&events[0], &events[1]]);
+    assert!(
+        short.has_more,
+        "a window shorter than the stream says more follow"
+    );
+
+    for max_count in [3, 500, u32::MAX] {
+        let whole = store.read_stream_window(&stream, max_count).await.unwrap();
+        assert_all_same(&whole.events, &[&events[0], &events[1], &events[2]]);
+        assert!(
+            !whole.has_more,
+            "a window of {max_count} holds the whole stream and says nothing follows"
+        );
+    }
+
+    let none = store.read_stream_window(&stream, 0).await.unwrap();
+    assert!(none.events.is_empty(), "a window of none holds no event");
+    assert!(
+        none.has_more,
+        "a window of none still says the stream has events"
+    );
+}
+
+pub(crate) async fn a_window_on_a_stream_that_does_not_exist_is_empty<S: EventStore>(store: S) {
+    for max_count in [0, 1, 500] {
+        assert_eq!(
+            store
+                .read_stream_window(&new_stream(), max_count)
+                .await
+                .unwrap(),
+            StreamWindow::default(),
+            "a window of {max_count}"
+        );
+    }
+}
+
 pub(crate) async fn a_second_append_continues_from_the_head<S: EventStore>(store: S) {
     let stream = new_stream();
     let first = [event(&stream, 1, "one"), event(&stream, 2, "two")];
@@ -261,7 +316,8 @@ pub(crate) async fn a_malformed_batch_is_refused_before_any_event_is_written<S: 
 }
 
 // The C# suite pins only that a reused id is never reported as a concurrency conflict. Every
-// Rust adapter owes the stronger, named error, so callers can tell a writer defect from a race.
+// Rust adapter whose engine keeps ids unique owes the stronger, named error, so callers can tell a
+// writer defect from a race.
 pub(crate) async fn a_reused_event_id_is_refused_and_is_not_a_concurrency_conflict<
     S: EventStore,
 >(
@@ -314,6 +370,13 @@ pub(crate) async fn an_empty_batch_is_a_no_op<S: EventStore>(store: S) {
     append(&store, &stream, 0, &[]).await;
     assert!(store.read_stream(&stream, 0).await.unwrap().is_empty());
     assert!(store.read_all(0, 100).await.unwrap().is_empty());
+
+    // Nothing is written, so there is nothing for a stale version to protect.
+    append(&store, &stream, 0, &[event(&stream, 1, "one")]).await;
+    for expected_version in [0, 1, 5] {
+        append(&store, &stream, expected_version, &[]).await;
+    }
+    assert_eq!(store.read_all(0, 100).await.unwrap().len(), 1);
 }
 
 pub(crate) async fn read_all_spans_streams_in_commit_order_and_resumes_after_a_position<
@@ -408,6 +471,158 @@ pub(crate) async fn a_tenant_stream_keeps_its_tenant<S: EventStore>(store: S) {
     assert!(
         store
             .read_stream(&new_stream(), 0)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Process-manager streams (the C# reference's ADRs 0012 and 0013)
+
+pub(crate) async fn a_process_manager_stream_appends_and_reads_back_in_order<S: EventStore>(
+    store: S,
+) {
+    let stream = new_process_manager_stream();
+    let first = [event(&stream, 1, "started"), event(&stream, 2, "waiting")];
+    let second = [event(&stream, 3, "done")];
+    store
+        .append_process_manager_events(&stream, 0, &first)
+        .await
+        .unwrap();
+    store
+        .append_process_manager_events(&stream, 2, &second)
+        .await
+        .unwrap();
+
+    let read = store.read_process_manager_stream(&stream, 0).await.unwrap();
+    assert_all_same(&read, &[&first[0], &first[1], &second[0]]);
+    let tail = store.read_process_manager_stream(&stream, 2).await.unwrap();
+    assert_all_same(&tail, &[&second[0]]);
+}
+
+pub(crate) async fn process_manager_events_never_reach_read_all<S: EventStore>(store: S) {
+    let workflow = new_process_manager_stream();
+    let aggregate = new_stream();
+    let aggregate_event = event(&aggregate, 1, "aggregate");
+    store
+        .append_process_manager_events(&workflow, 0, &[event(&workflow, 1, "workflow")])
+        .await
+        .unwrap();
+    append(
+        &store,
+        &aggregate,
+        0,
+        std::slice::from_ref(&aggregate_event),
+    )
+    .await;
+
+    let all = store.read_all(0, 100).await.unwrap();
+    assert_eq!(event_ids(&all), [aggregate_event.event_id]);
+}
+
+pub(crate) async fn each_append_path_refuses_the_other_kind_of_stream<S: EventStore>(store: S) {
+    let workflow = new_process_manager_stream();
+    let result = store
+        .append(&workflow, 0, &[event(&workflow, 1, "misrouted")])
+        .await;
+    assert!(
+        matches!(
+            result,
+            Err(AppendError::Invalid(
+                InvalidAppend::ProcessManagerStream { .. }
+            ))
+        ),
+        "the aggregate append took a process-manager stream: {result:?}"
+    );
+
+    let aggregate = new_stream();
+    let result = store
+        .append_process_manager_events(&aggregate, 0, &[event(&aggregate, 1, "misrouted")])
+        .await;
+    assert!(
+        matches!(
+            result,
+            Err(AppendError::Invalid(
+                InvalidAppend::NotAProcessManagerStream { .. }
+            ))
+        ),
+        "the process-manager append took an aggregate stream: {result:?}"
+    );
+
+    assert!(
+        store
+            .read_process_manager_stream(&workflow, 0)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(store.read_stream(&aggregate, 0).await.unwrap().is_empty());
+}
+
+pub(crate) async fn reading_an_aggregate_stream_as_a_process_manager_is_refused<S: EventStore>(
+    store: S,
+) {
+    let aggregate = new_stream();
+    append(&store, &aggregate, 0, &[event(&aggregate, 1, "aggregate")]).await;
+
+    let result = store.read_process_manager_stream(&aggregate, 0).await;
+    match result {
+        Err(ReadError::NotAProcessManagerStream { stream }) => assert_eq!(stream, aggregate),
+        other => panic!("expected NotAProcessManagerStream, got {other:?}"),
+    }
+}
+
+pub(crate) async fn a_stale_expected_version_on_a_process_manager_stream_writes_nothing<
+    S: EventStore,
+>(
+    store: S,
+) {
+    let stream = new_process_manager_stream();
+    let winner = [event(&stream, 1, "winner")];
+    store
+        .append_process_manager_events(&stream, 0, &winner)
+        .await
+        .unwrap();
+
+    let result = store
+        .append_process_manager_events(&stream, 0, &[event(&stream, 1, "loser")])
+        .await;
+    match result {
+        Err(AppendError::Concurrency {
+            stream: conflicted,
+            expected_version: 0,
+        }) => assert_eq!(conflicted, stream),
+        other => panic!("expected a concurrency conflict at version 0, got {other:?}"),
+    }
+    assert_eq!(
+        event_ids(&store.read_process_manager_stream(&stream, 0).await.unwrap()),
+        [winner[0].event_id]
+    );
+}
+
+// Both paths write one log, so an event id is unique across aggregate and workflow streams alike.
+pub(crate) async fn a_process_manager_event_cannot_reuse_an_aggregate_event_id<S: EventStore>(
+    store: S,
+) {
+    let aggregate = new_stream();
+    let original = event(&aggregate, 1, "original");
+    append(&store, &aggregate, 0, std::slice::from_ref(&original)).await;
+
+    let workflow = new_process_manager_stream();
+    let mut collision = event(&workflow, 1, "collision");
+    collision.event_id = original.event_id;
+    collision.metadata.event_id = original.event_id;
+    let result = store
+        .append_process_manager_events(&workflow, 0, &[collision])
+        .await;
+    match result {
+        Err(AppendError::DuplicateEventId { stream }) => assert_eq!(stream, workflow),
+        other => panic!("expected DuplicateEventId, got {other:?}"),
+    }
+    assert!(
+        store
+            .read_process_manager_stream(&workflow, 0)
             .await
             .unwrap()
             .is_empty()

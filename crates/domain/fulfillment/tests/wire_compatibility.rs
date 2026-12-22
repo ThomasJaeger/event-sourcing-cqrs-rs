@@ -71,6 +71,8 @@ fn reencode_every_current_fixture<E: EventCodec>() -> BTreeSet<String> {
         let rust = event.encode().unwrap();
 
         assert_eq!(parse(&rust), parse(&csharp), "{}", entry.file);
+        // A store that keeps JSON as text holds C#'s bytes exactly.
+        assert_eq!(kernel::as_system_text_json(&rust), csharp, "{}", entry.file);
         assert_eq!(amount_texts(&rust), amount_texts(&csharp), "{}", entry.file);
         assert_eq!(event.event_type(), event_type, "{}", entry.file);
         covered.insert(event_type);

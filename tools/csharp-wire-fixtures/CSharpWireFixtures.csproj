@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Writes the golden wire fixtures under fixtures/wire/csharp using the C# reference
-       implementation's own serializer (EventStoreJsonOptions). The Rust wire tests read these
+       implementation's own serializer (EventStoreJsonOptions), for aggregate and process-manager
+       events alike, for the notification a projection publishes to live readers, and for the
+       fingerprint a keyed command is stored under and the key of the per-order workflow lock. The Rust wire
+       tests read these
        files, so the Rust format is checked against what C# writes rather than against a
        description of it. CSharpReferenceRoot points at a checkout of the C# repository; the
        default assumes the two repositories sit side by side. -->
@@ -16,7 +19,10 @@
 
   <ItemGroup>
     <ProjectReference Include="$(CSharpReferenceRoot)/src/Domain/Domain.csproj" />
+    <ProjectReference Include="$(CSharpReferenceRoot)/src/Application/Application.csproj" />
     <ProjectReference Include="$(CSharpReferenceRoot)/src/Infrastructure/Versioning/Versioning.csproj" />
+    <ProjectReference Include="$(CSharpReferenceRoot)/src/Infrastructure/SignalR/SignalR.csproj" />
+    <ProjectReference Include="$(CSharpReferenceRoot)/src/ProcessManagers/ProcessManagers.csproj" />
   </ItemGroup>
 
 </Project>

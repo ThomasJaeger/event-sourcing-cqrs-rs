@@ -9,14 +9,16 @@ publish.workspace = true
 
 [dependencies]
 kernel.workspace = true
+rust_decimal.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 event-store-memory.workspace = true
 sales.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 shared-kernel.workspace = true
 tokio.workspace = true
 

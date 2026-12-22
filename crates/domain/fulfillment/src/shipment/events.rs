@@ -1,7 +1,7 @@
 //! The facts a shipment records. Storage names, schema versions and field order match the C#
 //! events exactly, so either implementation reads what the other wrote (ADR 0001).
 
-use kernel::codec::{decode_payload, encode_payload};
+use kernel::codec::{decode_payload, encode_payload, hyphenated};
 use kernel::{CodecError, EventCodec, EventPayload, Timestamp};
 use serde::{Deserialize, Serialize};
 use shared_kernel::Address;
@@ -18,10 +18,12 @@ pub enum ShipmentEvent {
 
 /// One reserved order line, as a shipment carries it. The schedule command and the event share
 /// this shape, so it ignores unknown fields the way every stored payload does; the command
-/// refuses unknown fields at its own top level.
+/// refuses unknown fields at its own top level. Its Guids read as a command's do.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShipmentLine {
+    #[serde(deserialize_with = "hyphenated")]
     pub order_id: Uuid,
+    #[serde(deserialize_with = "hyphenated")]
     pub line_id: Uuid,
     pub sku: String,
     pub quantity: i32,

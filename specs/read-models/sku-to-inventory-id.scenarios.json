@@ -1,0 +1,168 @@
+{
+  "read_model": "sku-to-inventory-id",
+  "defaults": { "occurred_utc": "2026-03-14T10:00:00Z" },
+  "rules": [
+    { "id": "creating_inventory_maps_its_sku", "rule": "InventoryCreated maps its SKU to the inventory's id, for the delivery's tenant. Nobody is told: the lookup serves the workflows, not a page." },
+    { "id": "the_first_inventory_of_a_sku_wins", "rule": "A SKU created again keeps the inventory it was first mapped to." },
+    { "id": "a_sku_is_matched_as_written", "rule": "A SKU is matched exactly as written: case and surrounding spaces make another SKU. Rows sort by the SKU's bytes." },
+    { "id": "tenants_never_mix", "rule": "The same SKU in two tenants maps separately." },
+    { "id": "the_checkpoint_skips_what_it_has_seen", "rule": "An event at or below the checkpoint changes nothing." },
+    { "id": "other_events_pass_by", "rule": "An event the lookup does not read changes nothing and leaves the checkpoint where it was." }
+  ],
+  "scenarios": [
+    {
+      "name": "Creating inventory maps its SKU",
+      "rule": "creating_inventory_maps_its_sku",
+      "when": { "position": 1, "event": "InventoryCreated", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.sku_to_inventory_id": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "sku": "SKU-1001", "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Two SKUs are two rows in SKU order",
+      "rule": "creating_inventory_maps_its_sku",
+      "given": [
+        { "position": 1, "event": "InventoryCreated", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-2002", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "position": 2, "event": "InventoryCreated", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "9b2d7e4a-1c6f-4a38-b5e9-3d8c2a7f1e60", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.sku_to_inventory_id": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "sku": "SKU-1001", "inventory_id": "9b2d7e4a-1c6f-4a38-b5e9-3d8c2a7f1e60" },
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "sku": "SKU-2002", "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A SKU created again keeps its first inventory",
+      "rule": "the_first_inventory_of_a_sku_wins",
+      "given": [
+        { "position": 1, "event": "InventoryCreated", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "position": 2, "event": "InventoryCreated", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "9b2d7e4a-1c6f-4a38-b5e9-3d8c2a7f1e60", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.sku_to_inventory_id": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "sku": "SKU-1001", "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A SKU differing only in case is another SKU",
+      "rule": "a_sku_is_matched_as_written",
+      "given": [
+        { "position": 1, "event": "InventoryCreated", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-2002", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "position": 2, "event": "InventoryCreated", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "9b2d7e4a-1c6f-4a38-b5e9-3d8c2a7f1e60", "sku": "sku-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.sku_to_inventory_id": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "sku": "SKU-2002", "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34" },
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "sku": "sku-1001", "inventory_id": "9b2d7e4a-1c6f-4a38-b5e9-3d8c2a7f1e60" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A SKU with surrounding spaces is another SKU",
+      "rule": "a_sku_is_matched_as_written",
+      "given": [
+        { "position": 1, "event": "InventoryCreated", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "position": 2, "event": "InventoryCreated", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "9b2d7e4a-1c6f-4a38-b5e9-3d8c2a7f1e60", "sku": " SKU-1001 ", "created_utc": "2026-03-10T08:00:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.sku_to_inventory_id": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "sku": " SKU-1001 ", "inventory_id": "9b2d7e4a-1c6f-4a38-b5e9-3d8c2a7f1e60" },
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "sku": "SKU-1001", "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A SKU beyond ASCII sorts by its bytes",
+      "rule": "a_sku_is_matched_as_written",
+      "given": [
+        { "position": 1, "event": "InventoryCreated", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-Z", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "position": 2, "event": "InventoryCreated", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "9b2d7e4a-1c6f-4a38-b5e9-3d8c2a7f1e60", "sku": "SKU-Ä&+<2>", "created_utc": "2026-03-10T08:00:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.sku_to_inventory_id": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "sku": "SKU-Z", "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34" },
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "sku": "SKU-Ä&+<2>", "inventory_id": "9b2d7e4a-1c6f-4a38-b5e9-3d8c2a7f1e60" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "The same SKU in two tenants maps separately",
+      "rule": "tenants_never_mix",
+      "given": [
+        { "position": 1, "event": "InventoryCreated", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "position": 2, "event": "InventoryCreated", "tenant": "3c9e5a71-0d2f-4b86-9e13-a7c4f2d8b650", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "9b2d7e4a-1c6f-4a38-b5e9-3d8c2a7f1e60", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.sku_to_inventory_id": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "sku": "SKU-1001", "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34" },
+            { "tenant_id": "3c9e5a71-0d2f-4b86-9e13-a7c4f2d8b650", "sku": "SKU-1001", "inventory_id": "9b2d7e4a-1c6f-4a38-b5e9-3d8c2a7f1e60" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A creation delivered again changes nothing",
+      "rule": "the_checkpoint_skips_what_it_has_seen",
+      "given": [
+        { "position": 1, "event": "InventoryCreated", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "position": 1, "event": "InventoryCreated", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "9b2d7e4a-1c6f-4a38-b5e9-3d8c2a7f1e60", "sku": "SKU-2002", "created_utc": "2026-03-10T08:00:00Z" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.sku_to_inventory_id": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "sku": "SKU-1001", "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "An adjustment passes the lookup by",
+      "rule": "other_events_pass_by",
+      "given": [
+        { "position": 1, "event": "InventoryCreated", "occurred_utc": "2026-03-10T08:00:00Z", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } }
+      ],
+      "when": { "position": 2, "event": "InventoryAdjusted", "occurred_utc": "2026-03-10T09:00:00Z", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T09:00:00Z" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.sku_to_inventory_id": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "sku": "SKU-1001", "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "An event before any creation leaves no checkpoint",
+      "rule": "other_events_pass_by",
+      "when": { "position": 1, "event": "InventoryAdjusted", "occurred_utc": "2026-03-10T09:00:00Z", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "quantity_delta": 10, "reason": "Received from supplier", "adjusted_utc": "2026-03-10T09:00:00Z" } },
+      "then": {
+        "checkpoint": null
+      }
+    }
+  ]
+}

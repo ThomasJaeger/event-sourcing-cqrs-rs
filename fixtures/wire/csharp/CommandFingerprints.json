@@ -1,0 +1,263 @@
+[
+  {
+    "command_type": "DraftOrder",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Sales.DraftOrder",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022customer_id\u0022:\u0022a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55\u0022}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Sales.DraftOrder\u0022,{\u0022CustomerId\u0022:\u0022a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55\u0022,\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022}]",
+    "fingerprint": "v1:ED973F36E4BBDA7CD033085A5A91A56DEFC8159AA42B7B3998CCA1969EB9FBFD"
+  },
+  {
+    "command_type": "AddOrderLine",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Sales.AddOrderLine",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022line_id\u0022:\u00220b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384\u0022,\u0022sku\u0022:\u0022SKU-1001\u0022,\u0022quantity\u0022:3,\u0022unit_price\u0022:{\u0022amount\u0022:37.50,\u0022currency\u0022:{\u0022code\u0022:\u0022USD\u0022,\u0022decimal_places\u0022:2},\u0022is_negative\u0022:false,\u0022is_zero\u0022:false}}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Sales.AddOrderLine\u0022,{\u0022LineId\u0022:\u00220b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384\u0022,\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022Quantity\u0022:3,\u0022Sku\u0022:\u0022SKU-1001\u0022,\u0022UnitPrice\u0022:{\u0022Amount\u0022:37.5,\u0022Currency\u0022:{\u0022Code\u0022:\u0022USD\u0022}}}]",
+    "fingerprint": "v1:EE99CBBE79D5E0B633C7804C553907D8ACCCCC27CE6CADE7153E456D23BC3CF7"
+  },
+  {
+    "command_type": "AddOrderLine",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Sales.AddOrderLine",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 0,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022line_id\u0022:\u00225d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39\u0022,\u0022sku\u0022:\u0022SKU-\\u00C4\\u0026\\u002B\\u003C2\\u003E\u0022,\u0022quantity\u0022:1,\u0022unit_price\u0022:{\u0022amount\u0022:99999999999999.9999,\u0022currency\u0022:{\u0022code\u0022:\u0022USD\u0022,\u0022decimal_places\u0022:2},\u0022is_negative\u0022:false,\u0022is_zero\u0022:false}}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,0,\u0022EventSourcingCqrs.Application.Commands.Sales.AddOrderLine\u0022,{\u0022LineId\u0022:\u00225d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39\u0022,\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022Quantity\u0022:1,\u0022Sku\u0022:\u0022SKU-\\u00C4\\u0026\\u002B\\u003C2\\u003E\u0022,\u0022UnitPrice\u0022:{\u0022Amount\u0022:99999999999999.9999,\u0022Currency\u0022:{\u0022Code\u0022:\u0022USD\u0022}}}]",
+    "fingerprint": "v1:4398AB2CEA152273F1B60DF4CB018007C5262CE6C863950FDB3B0D9B064FE0DF"
+  },
+  {
+    "command_type": "AddOrderLine",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Sales.AddOrderLine",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022line_id\u0022:\u00220b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384\u0022,\u0022sku\u0022:\u0022SKU-1001\u0022,\u0022quantity\u0022:2,\u0022unit_price\u0022:{\u0022amount\u0022:1500,\u0022currency\u0022:{\u0022code\u0022:\u0022JPY\u0022,\u0022decimal_places\u0022:0},\u0022is_negative\u0022:false,\u0022is_zero\u0022:false}}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Sales.AddOrderLine\u0022,{\u0022LineId\u0022:\u00220b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384\u0022,\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022Quantity\u0022:2,\u0022Sku\u0022:\u0022SKU-1001\u0022,\u0022UnitPrice\u0022:{\u0022Amount\u0022:1500,\u0022Currency\u0022:{\u0022Code\u0022:\u0022JPY\u0022}}}]",
+    "fingerprint": "v1:ACD7895AF7C75CE49E925CFE8E5B5021C0F6D61E4E6D71A641787DD505FF18F7"
+  },
+  {
+    "command_type": "AddOrderLine",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Sales.AddOrderLine",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022line_id\u0022:\u00220b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384\u0022,\u0022sku\u0022:\u0022SKU-1001\u0022,\u0022quantity\u0022:2,\u0022unit_price\u0022:{\u0022amount\u0022:0.0000,\u0022currency\u0022:{\u0022code\u0022:\u0022USD\u0022,\u0022decimal_places\u0022:2},\u0022is_negative\u0022:false,\u0022is_zero\u0022:true}}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Sales.AddOrderLine\u0022,{\u0022LineId\u0022:\u00220b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384\u0022,\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022Quantity\u0022:2,\u0022Sku\u0022:\u0022SKU-1001\u0022,\u0022UnitPrice\u0022:{\u0022Amount\u0022:0,\u0022Currency\u0022:{\u0022Code\u0022:\u0022USD\u0022}}}]",
+    "fingerprint": "v1:F822375A6FA067C2F34C5A1E2C5E133866DA2F03386F172102EC765A5DD5C715"
+  },
+  {
+    "command_type": "RemoveOrderLine",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Sales.RemoveOrderLine",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022line_id\u0022:\u00220b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384\u0022}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Sales.RemoveOrderLine\u0022,{\u0022LineId\u0022:\u00220b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384\u0022,\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022}]",
+    "fingerprint": "v1:F051B448C3A83068CCAF684E6509EA7577CF5E3E2F360CFEF840590FB7546228"
+  },
+  {
+    "command_type": "SetOrderShippingAddress",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Sales.SetOrderShippingAddress",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022shipping_address\u0022:{\u0022street\u0022:\u00221 Main St\u0022,\u0022city\u0022:\u0022Springfield\u0022,\u0022postal_code\u0022:\u002262701\u0022,\u0022country\u0022:\u0022US\u0022}}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Sales.SetOrderShippingAddress\u0022,{\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022ShippingAddress\u0022:{\u0022City\u0022:\u0022Springfield\u0022,\u0022Country\u0022:\u0022US\u0022,\u0022PostalCode\u0022:\u002262701\u0022,\u0022Street\u0022:\u00221 Main St\u0022}}]",
+    "fingerprint": "v1:580CD61EB1FC7F1AF5DD9505C87B3D5E837DD3CE719848225351804E85FD39D4"
+  },
+  {
+    "command_type": "SetOrderShippingAddress",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Sales.SetOrderShippingAddress",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 0,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022shipping_address\u0022:{\u0022street\u0022:\u0022M\\u00FCllerstra\\u00DFe 5 \\u003Cb\\u003E\u0022,\u0022city\u0022:\u0022Z\\u00FCrich\u0022,\u0022postal_code\u0022:\u00228001\u0022,\u0022country\u0022:\u0022CH\u0022}}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,0,\u0022EventSourcingCqrs.Application.Commands.Sales.SetOrderShippingAddress\u0022,{\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022ShippingAddress\u0022:{\u0022City\u0022:\u0022Z\\u00FCrich\u0022,\u0022Country\u0022:\u0022CH\u0022,\u0022PostalCode\u0022:\u00228001\u0022,\u0022Street\u0022:\u0022M\\u00FCllerstra\\u00DFe 5 \\u003Cb\\u003E\u0022}}]",
+    "fingerprint": "v1:53B34BF474686745B4A140F930BFC83CEA3E76127414A94AD721BE9CB3A0A1D7"
+  },
+  {
+    "command_type": "PlaceOrder",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Sales.PlaceOrder",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Sales.PlaceOrder\u0022,{\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022}]",
+    "fingerprint": "v1:3CC48B5F3CE8F881E3AA3F5E5667A371174973134B9CE56476B7B755525EC647"
+  },
+  {
+    "command_type": "CancelOrder",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Sales.CancelOrder",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 0,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022reason\u0022:\u0022Customer\\u0027s \\u0022rush\\u0022 \\u003Corder\\u003E \\u0026 co \\u002B \\u0060tick\\u0060 \\\\ \\n\\t\\u0001 caf\\u00E9 \\uD83D\\uDE00 \\u2028\u0022,\u0022issued_by_user_id\u0022:\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,0,\u0022EventSourcingCqrs.Application.Commands.Sales.CancelOrder\u0022,{\u0022IssuedByUserId\u0022:\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022Reason\u0022:\u0022Customer\\u0027s \\u0022rush\\u0022 \\u003Corder\\u003E \\u0026 co \\u002B \\u0060tick\\u0060 \\\\ \\n\\t\\u0001 caf\\u00E9 \\uD83D\\uDE00 \\u2028\u0022}]",
+    "fingerprint": "v1:8B48C30875D2AD22B0D6D5265DC2671B94B47757B55FCB90D28B09709164B520"
+  },
+  {
+    "command_type": "CancelOrder",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Sales.CancelOrder",
+    "actor_id": "00000000-0000-0000-0000-00000000f001",
+    "authorization_mode": 2,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022reason\u0022:\u0022Payment authorization failed.\u0022,\u0022issued_by_user_id\u0022:\u002200000000-0000-0000-0000-000000000000\u0022}",
+    "canonical": "[\u002200000000-0000-0000-0000-00000000f001\u0022,2,\u0022EventSourcingCqrs.Application.Commands.Sales.CancelOrder\u0022,{\u0022IssuedByUserId\u0022:\u002200000000-0000-0000-0000-00000000f001\u0022,\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022Reason\u0022:\u0022Payment authorization failed.\u0022}]",
+    "fingerprint": "v1:44AE32F568B0CC416DB107993FB30517A674B9C4FE9F336505C9585407FABA03"
+  },
+  {
+    "command_type": "CancelOrder",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Sales.CancelOrder",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022reason\u0022:\u0022Changed my mind\u0022,\u0022issued_by_user_id\u0022:\u0022a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55\u0022}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Sales.CancelOrder\u0022,{\u0022IssuedByUserId\u0022:\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022Reason\u0022:\u0022Changed my mind\u0022}]",
+    "fingerprint": "v1:BCD0F9E498CA6C45C4A29D7ED42CAC73BA9B88FE33A14962BFEB10BC441A76FE"
+  },
+  {
+    "command_type": "ShipOrder",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Sales.ShipOrder",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022carrier\u0022:\u0022UPS\u0022,\u0022tracking_number\u0022:\u00221Z999AA10123456784\u0022}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Sales.ShipOrder\u0022,{\u0022Carrier\u0022:\u0022UPS\u0022,\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022TrackingNumber\u0022:\u00221Z999AA10123456784\u0022}]",
+    "fingerprint": "v1:B2E7109006A00D967C6ABF8401F7198268BC447C247A9E32163172E6BE3AD9D4"
+  },
+  {
+    "command_type": "MarkOrderCompleted",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Sales.MarkOrderCompleted",
+    "actor_id": "00000000-0000-0000-0000-00000000f001",
+    "authorization_mode": 2,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022}",
+    "canonical": "[\u002200000000-0000-0000-0000-00000000f001\u0022,2,\u0022EventSourcingCqrs.Application.Commands.Sales.MarkOrderCompleted\u0022,{\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022}]",
+    "fingerprint": "v1:6067DEF68630E350506F2FE23018FB93F93F7FECB773AC098DABB6774EEEF1C4"
+  },
+  {
+    "command_type": "CreateInventory",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Fulfillment.CreateInventory",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022inventory_id\u0022:\u00224e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34\u0022,\u0022sku\u0022:\u0022SKU-1001\u0022}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Fulfillment.CreateInventory\u0022,{\u0022InventoryId\u0022:\u00224e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34\u0022,\u0022Sku\u0022:\u0022SKU-1001\u0022}]",
+    "fingerprint": "v1:7562684D68DE127777E09FFD6655227C3E6F710FE464A08372ECB4BA5A6F8F12"
+  },
+  {
+    "command_type": "AdjustInventory",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Fulfillment.AdjustInventory",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022inventory_id\u0022:\u00224e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34\u0022,\u0022quantity_delta\u0022:-5,\u0022reason\u0022:\u0022Damaged in transit\u0022}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Fulfillment.AdjustInventory\u0022,{\u0022InventoryId\u0022:\u00224e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34\u0022,\u0022QuantityDelta\u0022:-5,\u0022Reason\u0022:\u0022Damaged in transit\u0022}]",
+    "fingerprint": "v1:68BF59A41B70BA4B25922258122BE126B9D846EC5122E2421988448C5934DDA9"
+  },
+  {
+    "command_type": "AdjustInventory",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Fulfillment.AdjustInventory",
+    "actor_id": "00000000-0000-0000-0000-00000000f001",
+    "authorization_mode": 2,
+    "stored": "{\u0022inventory_id\u0022:\u00224e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34\u0022,\u0022quantity_delta\u0022:3,\u0022reason\u0022:\u0022Customer\\u0027s \\u0022rush\\u0022 \\u003Corder\\u003E \\u0026 co \\u002B \\u0060tick\\u0060 \\\\ \\n\\t\\u0001 caf\\u00E9 \\uD83D\\uDE00 \\u2028\u0022}",
+    "canonical": "[\u002200000000-0000-0000-0000-00000000f001\u0022,2,\u0022EventSourcingCqrs.Application.Commands.Fulfillment.AdjustInventory\u0022,{\u0022InventoryId\u0022:\u00224e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34\u0022,\u0022QuantityDelta\u0022:3,\u0022Reason\u0022:\u0022Customer\\u0027s \\u0022rush\\u0022 \\u003Corder\\u003E \\u0026 co \\u002B \\u0060tick\\u0060 \\\\ \\n\\t\\u0001 caf\\u00E9 \\uD83D\\uDE00 \\u2028\u0022}]",
+    "fingerprint": "v1:FE9102E324CB87C96F5F35812E04F5BE8DE898042694E884C1CCC1C92F8176CA"
+  },
+  {
+    "command_type": "ReserveInventory",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Fulfillment.ReserveInventory",
+    "actor_id": "00000000-0000-0000-0000-00000000f001",
+    "authorization_mode": 2,
+    "stored": "{\u0022inventory_id\u0022:\u00224e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34\u0022,\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022line_id\u0022:\u00220b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384\u0022,\u0022quantity\u0022:2}",
+    "canonical": "[\u002200000000-0000-0000-0000-00000000f001\u0022,2,\u0022EventSourcingCqrs.Application.Commands.Fulfillment.ReserveInventory\u0022,{\u0022InventoryId\u0022:\u00224e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34\u0022,\u0022LineId\u0022:\u00220b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384\u0022,\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022Quantity\u0022:2}]",
+    "fingerprint": "v1:215982BCB772063341575528D55B41BC0ED41088C6920FE33C182A96C01756DC"
+  },
+  {
+    "command_type": "ReleaseInventory",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Fulfillment.ReleaseInventory",
+    "actor_id": "00000000-0000-0000-0000-00000000f001",
+    "authorization_mode": 2,
+    "stored": "{\u0022inventory_id\u0022:\u00224e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34\u0022,\u0022line_id\u0022:\u00220b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384\u0022,\u0022reason\u0022:\u0022Order cancelled\u0022}",
+    "canonical": "[\u002200000000-0000-0000-0000-00000000f001\u0022,2,\u0022EventSourcingCqrs.Application.Commands.Fulfillment.ReleaseInventory\u0022,{\u0022InventoryId\u0022:\u00224e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34\u0022,\u0022LineId\u0022:\u00220b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384\u0022,\u0022Reason\u0022:\u0022Order cancelled\u0022}]",
+    "fingerprint": "v1:2815091E632CF0F48C4CA3AF9139545D9590D2DC54A71F9DEB86770107252F65"
+  },
+  {
+    "command_type": "ScheduleShipment",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Fulfillment.ScheduleShipment",
+    "actor_id": "00000000-0000-0000-0000-00000000f001",
+    "authorization_mode": 2,
+    "stored": "{\u0022shipment_id\u0022:\u00228c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58\u0022,\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022destination\u0022:{\u0022street\u0022:\u00221 Main St\u0022,\u0022city\u0022:\u0022Springfield\u0022,\u0022postal_code\u0022:\u002262701\u0022,\u0022country\u0022:\u0022US\u0022},\u0022lines\u0022:[{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022line_id\u0022:\u00220b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384\u0022,\u0022sku\u0022:\u0022SKU-1001\u0022,\u0022quantity\u0022:2},{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022line_id\u0022:\u00225d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39\u0022,\u0022sku\u0022:\u0022SKU-2002\u0022,\u0022quantity\u0022:1}]}",
+    "canonical": "[\u002200000000-0000-0000-0000-00000000f001\u0022,2,\u0022EventSourcingCqrs.Application.Commands.Fulfillment.ScheduleShipment\u0022,{\u0022Destination\u0022:{\u0022City\u0022:\u0022Springfield\u0022,\u0022Country\u0022:\u0022US\u0022,\u0022PostalCode\u0022:\u002262701\u0022,\u0022Street\u0022:\u00221 Main St\u0022},\u0022Lines\u0022:[{\u0022LineId\u0022:\u00220b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384\u0022,\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022Quantity\u0022:2,\u0022Sku\u0022:\u0022SKU-1001\u0022},{\u0022LineId\u0022:\u00225d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39\u0022,\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022Quantity\u0022:1,\u0022Sku\u0022:\u0022SKU-2002\u0022}],\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022ShipmentId\u0022:\u00228c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58\u0022}]",
+    "fingerprint": "v1:5914E0ED13AE82FE4FCA3E583AFD175DB6234D1E0E30619F261A03466CF89BE4"
+  },
+  {
+    "command_type": "DispatchShipment",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Fulfillment.DispatchShipment",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022shipment_id\u0022:\u00228c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58\u0022,\u0022carrier_reference\u0022:\u0022CARRIER-REF-1\u0022}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Fulfillment.DispatchShipment\u0022,{\u0022CarrierReference\u0022:\u0022CARRIER-REF-1\u0022,\u0022ShipmentId\u0022:\u00228c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58\u0022}]",
+    "fingerprint": "v1:516CFFFB1FB60A020336FE79E9519238CFF3BEEA9DF39D7163FB84A64FEA3E86"
+  },
+  {
+    "command_type": "DeliverShipment",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Fulfillment.DeliverShipment",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022shipment_id\u0022:\u00228c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58\u0022}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Fulfillment.DeliverShipment\u0022,{\u0022ShipmentId\u0022:\u00228c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58\u0022}]",
+    "fingerprint": "v1:539909CACCDE65CE1EDBD37BDB542211FE42D8F9CDB582128970070C920C3033"
+  },
+  {
+    "command_type": "ReturnShipment",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Fulfillment.ReturnShipment",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022shipment_id\u0022:\u00228c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58\u0022,\u0022reason\u0022:\u0022Wrong size\u0022}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Fulfillment.ReturnShipment\u0022,{\u0022Reason\u0022:\u0022Wrong size\u0022,\u0022ShipmentId\u0022:\u00228c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58\u0022}]",
+    "fingerprint": "v1:DB39F0554F14A6E9150D5C3D2D67F0395F5D2DFB657035F40A985F8A26E50779"
+  },
+  {
+    "command_type": "AuthorizePayment",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Billing.AuthorizePayment",
+    "actor_id": "00000000-0000-0000-0000-00000000f001",
+    "authorization_mode": 2,
+    "stored": "{\u0022payment_id\u0022:\u00225a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247\u0022,\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022amount\u0022:{\u0022amount\u0022:120.5000,\u0022currency\u0022:{\u0022code\u0022:\u0022USD\u0022,\u0022decimal_places\u0022:2},\u0022is_negative\u0022:false,\u0022is_zero\u0022:false},\u0022payment_method_reference\u0022:\u0022system-orchestrated\u0022}",
+    "canonical": "[\u002200000000-0000-0000-0000-00000000f001\u0022,2,\u0022EventSourcingCqrs.Application.Commands.Billing.AuthorizePayment\u0022,{\u0022Amount\u0022:{\u0022Amount\u0022:120.5,\u0022Currency\u0022:{\u0022Code\u0022:\u0022USD\u0022}},\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022,\u0022PaymentId\u0022:\u00225a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247\u0022,\u0022PaymentMethodReference\u0022:\u0022system-orchestrated\u0022}]",
+    "fingerprint": "v1:5600A779723F1AAA3C46815438DF9048C9D7C5F0AF5E94776557922C2B669CEC"
+  },
+  {
+    "command_type": "CapturePayment",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Billing.CapturePayment",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022payment_id\u0022:\u00225a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247\u0022}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Billing.CapturePayment\u0022,{\u0022PaymentId\u0022:\u00225a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247\u0022}]",
+    "fingerprint": "v1:C20AC77B7BC1DACA9731414B09D1F7AC16E39691C2F6F6ABDA2A613E100F8C30"
+  },
+  {
+    "command_type": "VoidPayment",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Billing.VoidPayment",
+    "actor_id": "00000000-0000-0000-0000-00000000f001",
+    "authorization_mode": 2,
+    "stored": "{\u0022payment_id\u0022:\u00225a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247\u0022,\u0022reason\u0022:\u0022Order cancelled\u0022}",
+    "canonical": "[\u002200000000-0000-0000-0000-00000000f001\u0022,2,\u0022EventSourcingCqrs.Application.Commands.Billing.VoidPayment\u0022,{\u0022PaymentId\u0022:\u00225a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247\u0022,\u0022Reason\u0022:\u0022Order cancelled\u0022}]",
+    "fingerprint": "v1:08395EEA3DEE9190BA28845480BCDEE4D70F8505A9BC9ECD14ADD1816B15D644"
+  },
+  {
+    "command_type": "RefundPayment",
+    "clr_type": "EventSourcingCqrs.Application.Commands.Billing.RefundPayment",
+    "actor_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3",
+    "authorization_mode": 1,
+    "stored": "{\u0022payment_id\u0022:\u00225a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247\u0022,\u0022reason\u0022:\u0022Refund requested\u0022}",
+    "canonical": "[\u0022c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3\u0022,1,\u0022EventSourcingCqrs.Application.Commands.Billing.RefundPayment\u0022,{\u0022PaymentId\u0022:\u00225a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247\u0022,\u0022Reason\u0022:\u0022Refund requested\u0022}]",
+    "fingerprint": "v1:00493437949CAAECA5985473955B96F527B9F9FD11E62C4A1D7FAF4D8D840213"
+  },
+  {
+    "command_type": "TimeoutAwaitingPaymentForOrder",
+    "clr_type": "EventSourcingCqrs.ProcessManagers.OrderFulfillment.TimeoutAwaitingPaymentForOrder",
+    "actor_id": "00000000-0000-0000-0000-00000000f001",
+    "authorization_mode": 2,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022}",
+    "canonical": "[\u002200000000-0000-0000-0000-00000000f001\u0022,2,\u0022EventSourcingCqrs.ProcessManagers.OrderFulfillment.TimeoutAwaitingPaymentForOrder\u0022,{\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022}]",
+    "fingerprint": "v1:95E1BB5F5C8F7EDFE02B1365F8DB06B7221547E4BF644D7B8092B2FB01B46A5C"
+  },
+  {
+    "command_type": "TimeoutAwaitingDispatchForOrder",
+    "clr_type": "EventSourcingCqrs.ProcessManagers.OrderFulfillment.TimeoutAwaitingDispatchForOrder",
+    "actor_id": "00000000-0000-0000-0000-00000000f001",
+    "authorization_mode": 2,
+    "stored": "{\u0022order_id\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022}",
+    "canonical": "[\u002200000000-0000-0000-0000-00000000f001\u0022,2,\u0022EventSourcingCqrs.ProcessManagers.OrderFulfillment.TimeoutAwaitingDispatchForOrder\u0022,{\u0022OrderId\u0022:\u00226f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10\u0022}]",
+    "fingerprint": "v1:702DD763C966A83834B79B8490DFC6767B708B270C899299985C79BA51EFDED6"
+  }
+]

@@ -1,6 +1,6 @@
 [package]
 name = "event-store-postgres"
-description = "The PostgreSQL EventStore adapter and the migration runner, sharing the C# reference's schema and ledger."
+description = "The PostgreSQL EventStore adapter, its outbox relay and delay queue, and the migration runner, sharing the C# reference's schema and ledger."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,13 +14,14 @@ serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 event-store-contract.workspace = true
 sales.workspace = true
 testcontainers-modules.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true

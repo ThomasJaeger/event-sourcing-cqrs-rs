@@ -11,6 +11,29 @@ use crate::record::{NewEvent, RecordedEvent};
 /// A boxed error from an adapter's driver, kept as the source of a store error.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync + 'static>;
 
+/// An error and every source under it, outermost first, for a record an operator reads, such as
+/// the last error of a delivery that keeps failing.
+///
+/// A source its wrapper already printed is said once. sqlx's errors and `std::io::Error` print
+/// their source in their own message, so the chain under them would otherwise repeat it.
+pub fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let message = cause.to_string();
+        let printed = text == message
+            || text
+                .strip_suffix(message.as_str())
+                .is_some_and(|before| before.ends_with(": "));
+        if !printed {
+            text.push_str(": ");
+            text.push_str(&message);
+        }
+        source = cause.source();
+    }
+    text
+}
+
 /// The event store port. Four engines implement it in the C# reference; this port keeps the
 /// same contract, which `event-store-contract` pins for every Rust adapter.
 ///
@@ -36,6 +59,16 @@ pub trait EventStore: Send + Sync {
         after_version: u32,
     ) -> impl Future<Output = Result<Vec<RecordedEvent>, ReadError>> + Send;
 
+    /// Reads at most the first `max_count` events of one stream in version order, and whether
+    /// the stream holds more. A reader that must not load an unbounded stream reads this
+    /// instead, as C#'s order history reads its `IBoundedEventStreamReader`. The event past the
+    /// window is counted, never read, so a malformed row there cannot fail the window.
+    fn read_stream_window(
+        &self,
+        stream: &StreamId,
+        max_count: u32,
+    ) -> impl Future<Output = Result<StreamWindow, ReadError>> + Send;
+
     /// Reads up to `max_count` events across all aggregate streams in global position order,
     /// starting after `after_position`. Process-manager streams are excluded: projections derive
     /// workflow state from aggregate events, never from coordination state.
@@ -44,6 +77,91 @@ pub trait EventStore: Send + Sync {
         after_position: i64,
         max_count: u32,
     ) -> impl Future<Output = Result<Vec<RecordedEvent>, ReadError>> + Send;
+
+    /// Appends a batch to one process manager's stream under the same rules as [`append`], into
+    /// the same log, but writes no outbox row: a workflow's own events are coordination state
+    /// that nothing outside the workflow consumes (the C# reference's ADR 0013). The stream must
+    /// carry the `pm-` prefix.
+    ///
+    /// [`append`]: EventStore::append
+    fn append_process_manager_events(
+        &self,
+        stream: &StreamId,
+        expected_version: u32,
+        events: &[NewEvent],
+    ) -> impl Future<Output = Result<(), AppendError>> + Send;
+
+    /// Reads one process manager's stream in version order, starting after `after_version`. The
+    /// stream must carry the `pm-` prefix, so a workflow never replays an aggregate's history as
+    /// its own.
+    fn read_process_manager_stream(
+        &self,
+        stream: &StreamId,
+        after_version: u32,
+    ) -> impl Future<Output = Result<Vec<RecordedEvent>, ReadError>> + Send;
+}
+
+/// A borrowed store is the store. A service owns its adapters and lends them to the handler and
+/// the repository it builds for each command, so one store serves both.
+impl<T: EventStore> EventStore for &T {
+    fn append(
+        &self,
+        stream: &StreamId,
+        expected_version: u32,
+        events: &[NewEvent],
+    ) -> impl Future<Output = Result<(), AppendError>> + Send {
+        T::append(self, stream, expected_version, events)
+    }
+
+    fn read_stream(
+        &self,
+        stream: &StreamId,
+        after_version: u32,
+    ) -> impl Future<Output = Result<Vec<RecordedEvent>, ReadError>> + Send {
+        T::read_stream(self, stream, after_version)
+    }
+
+    fn read_stream_window(
+        &self,
+        stream: &StreamId,
+        max_count: u32,
+    ) -> impl Future<Output = Result<StreamWindow, ReadError>> + Send {
+        T::read_stream_window(self, stream, max_count)
+    }
+
+    fn read_all(
+        &self,
+        after_position: i64,
+        max_count: u32,
+    ) -> impl Future<Output = Result<Vec<RecordedEvent>, ReadError>> + Send {
+        T::read_all(self, after_position, max_count)
+    }
+
+    fn append_process_manager_events(
+        &self,
+        stream: &StreamId,
+        expected_version: u32,
+        events: &[NewEvent],
+    ) -> impl Future<Output = Result<(), AppendError>> + Send {
+        T::append_process_manager_events(self, stream, expected_version, events)
+    }
+
+    fn read_process_manager_stream(
+        &self,
+        stream: &StreamId,
+        after_version: u32,
+    ) -> impl Future<Output = Result<Vec<RecordedEvent>, ReadError>> + Send {
+        T::read_process_manager_stream(self, stream, after_version)
+    }
+}
+
+/// The first events of a stream, as [`EventStore::read_stream_window`] reads them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StreamWindow {
+    /// The stream's first events in version order, at most the requested count.
+    pub events: Vec<RecordedEvent>,
+    /// The stream holds at least one event past the window.
+    pub has_more: bool,
 }
 
 /// Why an append was refused or failed.
@@ -67,8 +185,13 @@ pub enum AppendError {
 /// Why a read failed.
 #[derive(Debug, thiserror::Error)]
 pub enum ReadError {
+    #[error("stream {stream} is not a process-manager stream")]
+    NotAProcessManagerStream { stream: StreamId },
     #[error("the event store failed during a read")]
     Storage(#[source] BoxError),
+    /// Every append gives out the next version, so the row was lost or has yet to be seen.
+    #[error("stream {stream} holds no event at version {version} and holds later ones")]
+    MissingVersion { stream: StreamId, version: u32 },
     #[error("stored event at global position {global_position} is malformed: {reason}")]
     MalformedRow {
         global_position: i64,
@@ -76,11 +199,32 @@ pub enum ReadError {
     },
 }
 
+/// A stream read from its start, when its versions run from one without a gap. Whatever decides on
+/// a stream's state reads it through this: a state that never saw an event would otherwise pass for
+/// the stream's head, and the next append would land on it.
+pub fn whole_stream(
+    stream: &StreamId,
+    events: Vec<RecordedEvent>,
+) -> Result<Vec<RecordedEvent>, ReadError> {
+    match (1..)
+        .zip(&events)
+        .find(|(version, event)| event.stream_version != *version)
+    {
+        Some((version, _)) => Err(ReadError::MissingVersion {
+            stream: stream.clone(),
+            version,
+        }),
+        None => Ok(events),
+    }
+}
+
 /// A malformed append request, refused before anything is written.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum InvalidAppend {
     #[error("stream {stream} is a process-manager stream; aggregate appends cannot target it")]
     ProcessManagerStream { stream: StreamId },
+    #[error("stream {stream} is not a process-manager stream; process-manager appends need one")]
+    NotAProcessManagerStream { stream: StreamId },
     #[error("event {index} must target stream {stream} at version {required_version}")]
     NotContiguous {
         index: usize,
@@ -114,6 +258,29 @@ pub fn validate_append(
             stream: stream.clone(),
         });
     }
+    validate_events(stream, expected_version, events)
+}
+
+/// The process-manager twin of [`validate_append`]: the stream must carry the `pm-` prefix, and
+/// every event obeys the same rules an aggregate's does.
+pub fn validate_process_manager_append(
+    stream: &StreamId,
+    expected_version: u32,
+    events: &[NewEvent],
+) -> Result<(), InvalidAppend> {
+    if !stream.is_process_manager() {
+        return Err(InvalidAppend::NotAProcessManagerStream {
+            stream: stream.clone(),
+        });
+    }
+    validate_events(stream, expected_version, events)
+}
+
+fn validate_events(
+    stream: &StreamId,
+    expected_version: u32,
+    events: &[NewEvent],
+) -> Result<(), InvalidAppend> {
     for (index, event) in events.iter().enumerate() {
         let required_version = u64::from(expected_version) + index as u64 + 1;
         // Both relational schemas store stream_version as a 32-bit signed integer.
@@ -164,6 +331,76 @@ mod tests {
 
     const ORDER: StreamPrefix = StreamPrefix::aggregate("order");
     const RETURNS: StreamPrefix = StreamPrefix::process_manager("pm-return");
+
+    /// An error whose message is fixed text, with the rest of the chain under it.
+    #[derive(Debug)]
+    struct Link {
+        message: &'static str,
+        source: Option<Box<Link>>,
+    }
+
+    impl std::fmt::Display for Link {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(self.message)
+        }
+    }
+
+    impl std::error::Error for Link {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.source
+                .as_deref()
+                .map(|source| source as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    /// The messages outermost first, each the source of the one before it.
+    fn chain(messages: &[&'static str]) -> Link {
+        let (innermost, outer) = messages.split_last().unwrap();
+        outer.iter().rev().fold(
+            Link {
+                message: innermost,
+                source: None,
+            },
+            |source, message| Link {
+                message,
+                source: Some(Box::new(source)),
+            },
+        )
+    }
+
+    #[test]
+    fn an_error_chain_joins_every_message_outermost_first() {
+        let error = chain(&["the delivery failed", "the append failed", "disk full"]);
+
+        assert_eq!(
+            error_chain(&error),
+            "the delivery failed: the append failed: disk full"
+        );
+    }
+
+    #[test]
+    fn a_source_its_wrapper_already_printed_is_said_once() {
+        // sqlx's error prints the I/O error under it, which prints the TLS error under it.
+        let error = chain(&[
+            "could not connect to PostgreSQL",
+            "error communicating with database: invalid peer certificate: UnknownIssuer",
+            "invalid peer certificate: UnknownIssuer",
+            "invalid peer certificate: UnknownIssuer",
+        ]);
+
+        assert_eq!(
+            error_chain(&error),
+            "could not connect to PostgreSQL: error communicating with database: invalid peer \
+             certificate: UnknownIssuer"
+        );
+    }
+
+    #[test]
+    fn a_source_that_only_ends_its_wrapper_s_words_is_still_said() {
+        let error = chain(&["attempt 3 failed", "failed"]);
+
+        assert_eq!(error_chain(&error), "attempt 3 failed: failed");
+    }
 
     fn stream() -> StreamId {
         StreamId::new(ORDER, TenantId::DEFAULT, Uuid::from_u128(1))
@@ -231,6 +468,35 @@ mod tests {
         assert!(matches!(
             result,
             Err(InvalidAppend::ProcessManagerStream { .. })
+        ));
+    }
+
+    #[test]
+    fn a_process_manager_append_takes_a_process_manager_stream() {
+        let stream = StreamId::new(RETURNS, TenantId::DEFAULT, Uuid::from_u128(1));
+        assert_eq!(
+            validate_process_manager_append(&stream, 0, &[event(&stream, 1)]),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_process_manager_append_refuses_an_aggregate_stream() {
+        let stream = stream();
+        let result = validate_process_manager_append(&stream, 0, &[event(&stream, 1)]);
+        assert!(matches!(
+            result,
+            Err(InvalidAppend::NotAProcessManagerStream { .. })
+        ));
+    }
+
+    #[test]
+    fn a_process_manager_append_checks_every_event_as_an_aggregate_append_does() {
+        let stream = StreamId::new(RETURNS, TenantId::DEFAULT, Uuid::from_u128(1));
+        let result = validate_process_manager_append(&stream, 0, &[event(&stream, 2)]);
+        assert!(matches!(
+            result,
+            Err(InvalidAppend::NotContiguous { index: 0, .. })
         ));
     }
 
@@ -319,5 +585,50 @@ mod tests {
             result,
             Err(InvalidAppend::VersionOverflow { index: 0 })
         ));
+    }
+
+    #[test]
+    fn a_whole_stream_runs_from_version_one_without_a_gap() {
+        let stream = stream();
+        let recorded = |versions: &[u32]| -> Vec<RecordedEvent> {
+            versions
+                .iter()
+                .map(|&version| {
+                    let event = event(&stream, version);
+                    RecordedEvent {
+                        global_position: version.into(),
+                        stream_id: event.stream_id,
+                        stream_version: version,
+                        event_id: event.event_id,
+                        event_type: event.event_type,
+                        event_version: event.event_version,
+                        payload: event.payload,
+                        metadata: event.metadata,
+                        occurred_utc: event.occurred_utc,
+                    }
+                })
+                .collect()
+        };
+        for versions in [&[][..], &[1], &[1, 2, 3]] {
+            let events = recorded(versions);
+            assert_eq!(whole_stream(&stream, events.clone()).unwrap(), events);
+        }
+        for (versions, missing) in [
+            (&[2][..], 1),
+            (&[1, 3], 2),
+            (&[1, 2, 4], 3),
+            (&[1, 1], 2),
+            (&[2, 1], 1),
+        ] {
+            match whole_stream(&stream, recorded(versions)) {
+                Err(ReadError::MissingVersion {
+                    stream: of,
+                    version,
+                }) => {
+                    assert_eq!((of, version), (stream.clone(), missing), "{versions:?}");
+                }
+                other => panic!("{versions:?}: {other:?}"),
+            }
+        }
     }
 }

@@ -1,0 +1,25 @@
+[package]
+name = "hosting"
+description = "What every host does around its work: reads and checks the database settings the C# hosts read, starts its log, and hears the signal to stop."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+event-store-dynamodb.workspace = true
+event-store-kurrent.workspace = true
+event-store-sqlserver.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+tokio-rustls.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+kernel.workspace = true
+
+[lints]
+workspace = true

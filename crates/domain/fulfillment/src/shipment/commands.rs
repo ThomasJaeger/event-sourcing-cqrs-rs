@@ -4,8 +4,8 @@
 //! Unknown fields are refused: a request that carries a field the command does not have was
 //! written against a different contract, and guessing at its meaning is worse than saying so.
 
-use kernel::codec::decode_command;
-use kernel::{CodecError, Command};
+use kernel::codec::{decode_command, encode_command, hyphenated};
+use kernel::{CodecError, Command, CommandBody};
 use serde::{Deserialize, Serialize};
 use shared_kernel::Address;
 use uuid::Uuid;
@@ -26,7 +26,9 @@ pub enum ShipmentCommand {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduleShipment {
+    #[serde(deserialize_with = "hyphenated")]
     pub shipment_id: Uuid,
+    #[serde(deserialize_with = "hyphenated")]
     pub order_id: Uuid,
     pub destination: Address,
     pub lines: Vec<ShipmentLine>,
@@ -35,6 +37,7 @@ pub struct ScheduleShipment {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DispatchShipment {
+    #[serde(deserialize_with = "hyphenated")]
     pub shipment_id: Uuid,
     pub carrier_reference: String,
 }
@@ -42,17 +45,21 @@ pub struct DispatchShipment {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeliverShipment {
+    #[serde(deserialize_with = "hyphenated")]
     pub shipment_id: Uuid,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReturnShipment {
+    #[serde(deserialize_with = "hyphenated")]
     pub shipment_id: Uuid,
     pub reason: String,
 }
 
 impl Command for ShipmentCommand {
+    const TYPE_NAMESPACE: &'static str = "EventSourcingCqrs.Application.Commands.Fulfillment";
+
     const COMMAND_TYPES: &'static [&'static str] = &[
         "ScheduleShipment",
         "DispatchShipment",
@@ -78,7 +85,7 @@ impl Command for ShipmentCommand {
         }
     }
 
-    fn decode(command_type: &str, payload: &str) -> Result<Self, CodecError> {
+    fn decode(command_type: &str, payload: impl CommandBody) -> Result<Self, CodecError> {
         let command = match command_type {
             "ScheduleShipment" => Self::ScheduleShipment(decode_command(command_type, payload)?),
             "DispatchShipment" => Self::DispatchShipment(decode_command(command_type, payload)?),
@@ -91,5 +98,14 @@ impl Command for ShipmentCommand {
             }
         };
         Ok(command)
+    }
+
+    fn encode(&self) -> Result<String, CodecError> {
+        match self {
+            Self::ScheduleShipment(command) => encode_command("ScheduleShipment", command),
+            Self::DispatchShipment(command) => encode_command("DispatchShipment", command),
+            Self::DeliverShipment(command) => encode_command("DeliverShipment", command),
+            Self::ReturnShipment(command) => encode_command("ReturnShipment", command),
+        }
     }
 }

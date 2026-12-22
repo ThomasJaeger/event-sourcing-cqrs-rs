@@ -1,0 +1,52 @@
+[package]
+name = "commerce"
+description = "The commerce vertical's service: its command catalog, the rules above its aggregates, the order lock every step of an order's workflow runs under, the delivery of stored events to its read models and workflows, and the adapters it runs on, in memory, in PostgreSQL alone, and in PostgreSQL beside an event store of its own."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+access.workspace = true
+application.workspace = true
+billing.workspace = true
+current-roles.workspace = true
+customer-summary.workspace = true
+event-store-memory.workspace = true
+event-store-postgres.workspace = true
+event-store-sqlserver.workspace = true
+fulfillment.workspace = true
+inventory-dashboard.workspace = true
+kernel.workspace = true
+order-detail.workspace = true
+order-fulfillment.workspace = true
+order-id-to-payment-id.workspace = true
+order-list.workspace = true
+order-throughput.workspace = true
+process-manager.workspace = true
+projection.workspace = true
+projection-postgres.workspace = true
+returns.workspace = true
+sales.workspace = true
+sha2.workspace = true
+shared-kernel.workspace = true
+sku-to-inventory-id.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+dynamodb-testing.workspace = true
+event-store-dynamodb.workspace = true
+event-store-kurrent.workspace = true
+kurrent-testing.workspace = true
+postgres-testing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+shared-kernel.workspace = true
+sqlserver-testing.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

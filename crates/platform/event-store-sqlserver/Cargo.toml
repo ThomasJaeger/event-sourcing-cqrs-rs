@@ -1,0 +1,31 @@
+[package]
+name = "event-store-sqlserver"
+description = "The SQL Server EventStore adapter, its idempotency store, delay queue and outbox relay, and the migration runner, sharing the C# reference's SQL Server schema and ledger."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+kernel.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tiberius.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+csharp-peer.workspace = true
+event-store-contract.workspace = true
+sales.workspace = true
+serde.workspace = true
+testcontainers-modules.workspace = true
+tokio-rustls.workspace = true
+
+[lints]
+workspace = true

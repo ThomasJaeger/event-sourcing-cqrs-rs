@@ -1,0 +1,28 @@
+[package]
+name = "order-list"
+description = "The order list read model: one row per placed order with its status, total and return state, kept by a projection over the order and shipment events."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fulfillment.workspace = true
+kernel.workspace = true
+projection.workspace = true
+projection-postgres.workspace = true
+sales.workspace = true
+serde_json.workspace = true
+shared-kernel.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+postgres-testing.workspace = true
+scenarios.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

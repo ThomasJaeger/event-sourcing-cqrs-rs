@@ -1,0 +1,116 @@
+{
+  "read_model": "order-id-to-payment-id",
+  "defaults": { "occurred_utc": "2026-03-14T10:00:00Z" },
+  "rules": [
+    { "id": "authorizing_a_payment_maps_its_order", "rule": "PaymentAuthorized maps its order to the payment's id, for the delivery's tenant. Nobody is told: the lookup serves the workflows, not a page." },
+    { "id": "the_first_payment_of_an_order_wins", "rule": "An order authorized again keeps the payment it was first mapped to." },
+    { "id": "tenants_never_mix", "rule": "The same order in two tenants maps separately." },
+    { "id": "the_checkpoint_skips_what_it_has_seen", "rule": "An event at or below the checkpoint changes nothing." },
+    { "id": "other_events_pass_by", "rule": "An event the lookup does not read changes nothing and leaves the checkpoint where it was." }
+  ],
+  "scenarios": [
+    {
+      "name": "Authorizing a payment maps its order",
+      "rule": "authorizing_a_payment_maps_its_order",
+      "when": { "position": 1, "event": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:16:00Z" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.order_id_to_payment_id": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Two orders are two rows in key order",
+      "rule": "authorizing_a_payment_maps_its_order",
+      "given": [
+        { "position": 1, "event": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:16:00Z" } }
+      ],
+      "when": { "position": 2, "event": "PaymentAuthorized", "data": { "payment_id": "b8e1f4a7-2d9c-4b63-a5f0-7c3e6d1b9a24", "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:16:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.order_id_to_payment_id": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "payment_id": "b8e1f4a7-2d9c-4b63-a5f0-7c3e6d1b9a24" },
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "An order authorized again keeps its first payment",
+      "rule": "the_first_payment_of_an_order_wins",
+      "given": [
+        { "position": 1, "event": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:16:00Z" } }
+      ],
+      "when": { "position": 2, "event": "PaymentAuthorized", "data": { "payment_id": "b8e1f4a7-2d9c-4b63-a5f0-7c3e6d1b9a24", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:16:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.order_id_to_payment_id": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "The same order in two tenants maps separately",
+      "rule": "tenants_never_mix",
+      "given": [
+        { "position": 1, "event": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:16:00Z" } }
+      ],
+      "when": { "position": 2, "event": "PaymentAuthorized", "tenant": "3c9e5a71-0d2f-4b86-9e13-a7c4f2d8b650", "data": { "payment_id": "b8e1f4a7-2d9c-4b63-a5f0-7c3e6d1b9a24", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:16:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.order_id_to_payment_id": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" },
+            { "tenant_id": "3c9e5a71-0d2f-4b86-9e13-a7c4f2d8b650", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "payment_id": "b8e1f4a7-2d9c-4b63-a5f0-7c3e6d1b9a24" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "An authorization delivered again changes nothing",
+      "rule": "the_checkpoint_skips_what_it_has_seen",
+      "given": [
+        { "position": 1, "event": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:16:00Z" } }
+      ],
+      "when": { "position": 1, "event": "PaymentAuthorized", "data": { "payment_id": "b8e1f4a7-2d9c-4b63-a5f0-7c3e6d1b9a24", "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:16:00Z" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.order_id_to_payment_id": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A capture passes the lookup by",
+      "rule": "other_events_pass_by",
+      "given": [
+        { "position": 1, "event": "PaymentAuthorized", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "payment_method_reference": "card-on-file-4242", "authorized_utc": "2026-03-14T09:16:00Z" } }
+      ],
+      "when": { "position": 2, "event": "PaymentCaptured", "occurred_utc": "2026-03-14T09:40:00Z", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "captured_utc": "2026-03-14T09:40:00Z" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.order_id_to_payment_id": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "An event before any authorization leaves no checkpoint",
+      "rule": "other_events_pass_by",
+      "when": { "position": 1, "event": "PaymentCaptured", "occurred_utc": "2026-03-14T09:40:00Z", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "amount": { "amount": 37.50, "currency": { "code": "USD" } }, "captured_utc": "2026-03-14T09:40:00Z" } },
+      "then": {
+        "checkpoint": null
+      }
+    }
+  ]
+}

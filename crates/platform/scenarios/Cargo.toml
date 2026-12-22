@@ -1,6 +1,6 @@
 [package]
 name = "scenarios"
-description = "Runs an aggregate's executable Given-When-Then specification, a JSON file under specs/, and checks invariant coverage."
+description = "Runs executable specifications, JSON files under specs/: an aggregate's Given-When-Then scenarios, a process manager's workflow scenarios and a read model's delivery scenarios, with coverage checks."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,12 +9,16 @@ publish.workspace = true
 
 [dependencies]
 kernel.workspace = true
+process-manager.workspace = true
+projection.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
+rust_decimal.workspace = true
 thiserror.workspace = true
-uuid.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

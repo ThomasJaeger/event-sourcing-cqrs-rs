@@ -1,13 +1,14 @@
 //! Hand-rolled SQL over sqlx, the same statements the C# `PostgresEventStore` runs.
 
-use chrono::{DateTime, Utc};
 use kernel::{
     AppendError, EventMetadata, EventStore, InvalidAppend, NewEvent, ReadError, RecordedEvent,
-    StreamId, Timestamp, validate_append,
+    StreamId, StreamWindow, validate_append, validate_process_manager_append,
 };
 use sqlx::Row;
-use sqlx::postgres::{PgConnection, PgPool, PgRow};
+use sqlx::postgres::{PgConnection, PgExecutor, PgPool, PgRow};
 use uuid::Uuid;
+
+use crate::Timestamptz;
 
 /// The `pg_advisory_xact_lock` key every append takes, in both implementations. The eight bytes
 /// spell ASCII "ESRCQ_AP". Holding it across the head check and the inserts makes global
@@ -25,6 +26,17 @@ impl PostgresEventStore {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+
+    /// [`EventStore::read_all`] on the caller's connection. A caller that holds a transaction
+    /// reads the log inside it instead of waiting for a second connection, which a pool whose
+    /// every connection is held by a caller waiting on that transaction would never hand over.
+    pub async fn read_all_on(
+        connection: &mut PgConnection,
+        after_position: i64,
+        max_count: u32,
+    ) -> Result<Vec<RecordedEvent>, ReadError> {
+        read_all_rows(connection, after_position, max_count).await
+    }
 }
 
 impl EventStore for PostgresEventStore {
@@ -35,6 +47,101 @@ impl EventStore for PostgresEventStore {
         events: &[NewEvent],
     ) -> Result<(), AppendError> {
         validate_append(stream, expected_version, events)?;
+        self.append_rows(stream, expected_version, events, Outbox::Write)
+            .await
+    }
+
+    async fn read_stream(
+        &self,
+        stream: &StreamId,
+        after_version: u32,
+    ) -> Result<Vec<RecordedEvent>, ReadError> {
+        self.read_rows(stream, after_version).await
+    }
+
+    // The C# PostgresBoundedEventStreamReader's statement: the limit bounds what crosses the
+    // wire, and the one row past it only says the stream holds more.
+    async fn read_stream_window(
+        &self,
+        stream: &StreamId,
+        max_count: u32,
+    ) -> Result<StreamWindow, ReadError> {
+        let rows = sqlx::query(
+            "SELECT global_position, stream_id, stream_version, event_id, event_type, \
+                    event_version, payload::text AS payload, metadata::text AS metadata, \
+                    occurred_utc \
+             FROM event_store.events \
+             WHERE stream_id = $1 \
+             ORDER BY stream_version \
+             LIMIT $2",
+        )
+        .bind(stream.as_str())
+        .bind(i64::from(max_count) + 1)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|error| ReadError::Storage(Box::new(error)))?;
+        let window = max_count as usize;
+        Ok(StreamWindow {
+            events: rows
+                .iter()
+                .take(window)
+                .map(recorded)
+                .collect::<Result<_, _>>()?,
+            has_more: rows.len() > window,
+        })
+    }
+
+    async fn read_all(
+        &self,
+        after_position: i64,
+        max_count: u32,
+    ) -> Result<Vec<RecordedEvent>, ReadError> {
+        read_all_rows(&self.pool, after_position, max_count).await
+    }
+
+    // The C# PostgresEventStore writes a workflow's events the same way, minus the outbox row
+    // (its ADR 0013): the same table, the same lock, the same version constraint.
+    async fn append_process_manager_events(
+        &self,
+        stream: &StreamId,
+        expected_version: u32,
+        events: &[NewEvent],
+    ) -> Result<(), AppendError> {
+        validate_process_manager_append(stream, expected_version, events)?;
+        self.append_rows(stream, expected_version, events, Outbox::Skip)
+            .await
+    }
+
+    async fn read_process_manager_stream(
+        &self,
+        stream: &StreamId,
+        after_version: u32,
+    ) -> Result<Vec<RecordedEvent>, ReadError> {
+        if !stream.is_process_manager() {
+            return Err(ReadError::NotAProcessManagerStream {
+                stream: stream.clone(),
+            });
+        }
+        self.read_rows(stream, after_version).await
+    }
+}
+
+/// Whether an append publishes its events through the outbox. Aggregate events do; a
+/// workflow's coordination state does not.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Outbox {
+    Write,
+    Skip,
+}
+
+impl PostgresEventStore {
+    async fn append_rows(
+        &self,
+        stream: &StreamId,
+        expected_version: u32,
+        events: &[NewEvent],
+        outbox: Outbox,
+    ) -> Result<(), AppendError> {
         if events.is_empty() {
             return Ok(());
         }
@@ -53,14 +160,14 @@ impl EventStore for PostgresEventStore {
         }
         for (index, event) in events.iter().enumerate() {
             let row = EventRow::from_new(index, event)?;
-            insert(&mut transaction, &row)
+            insert(&mut transaction, &row, outbox)
                 .await
                 .map_err(|error| translate(error, stream, expected_version))?;
         }
         transaction.commit().await.map_err(storage)
     }
 
-    async fn read_stream(
+    async fn read_rows(
         &self,
         stream: &StreamId,
         after_version: u32,
@@ -80,28 +187,28 @@ impl EventStore for PostgresEventStore {
         .map_err(|error| ReadError::Storage(Box::new(error)))?;
         rows.iter().map(recorded).collect()
     }
+}
 
-    async fn read_all(
-        &self,
-        after_position: i64,
-        max_count: u32,
-    ) -> Result<Vec<RecordedEvent>, ReadError> {
-        let rows = sqlx::query(
-            "SELECT global_position, stream_id, stream_version, event_id, event_type, \
-                    event_version, payload::text AS payload, metadata::text AS metadata, \
-                    occurred_utc \
-             FROM event_store.events \
-             WHERE global_position > $1 AND stream_id NOT LIKE 'pm-%' \
-             ORDER BY global_position \
-             LIMIT $2",
-        )
-        .bind(after_position)
-        .bind(i64::from(max_count))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|error| ReadError::Storage(Box::new(error)))?;
-        rows.iter().map(recorded).collect()
-    }
+async fn read_all_rows<'e>(
+    executor: impl PgExecutor<'e>,
+    after_position: i64,
+    max_count: u32,
+) -> Result<Vec<RecordedEvent>, ReadError> {
+    let rows = sqlx::query(
+        "SELECT global_position, stream_id, stream_version, event_id, event_type, \
+                event_version, payload::text AS payload, metadata::text AS metadata, \
+                occurred_utc \
+         FROM event_store.events \
+         WHERE global_position > $1 AND stream_id NOT LIKE 'pm-%' \
+         ORDER BY global_position \
+         LIMIT $2",
+    )
+    .bind(after_position)
+    .bind(i64::from(max_count))
+    .fetch_all(executor)
+    .await
+    .map_err(|error| ReadError::Storage(Box::new(error)))?;
+    rows.iter().map(recorded).collect()
 }
 
 async fn lock_and_read_head(
@@ -147,9 +254,13 @@ impl<'a> EventRow<'a> {
 
 // The outbox row commits with the event row or not at all (Chapter 8, the outbox pattern). It
 // carries the global position RETURNING hands back, so a relay can order by the log itself.
-async fn insert(connection: &mut PgConnection, row: &EventRow<'_>) -> Result<(), sqlx::Error> {
+async fn insert(
+    connection: &mut PgConnection,
+    row: &EventRow<'_>,
+    outbox: Outbox,
+) -> Result<(), sqlx::Error> {
     let event = row.event;
-    let occurred_utc = event.occurred_utc.as_datetime();
+    let occurred_utc = Timestamptz(event.occurred_utc);
     let global_position: i64 = sqlx::query_scalar(
         "INSERT INTO event_store.events \
              (stream_id, stream_version, event_id, event_type, event_version, payload, \
@@ -167,6 +278,9 @@ async fn insert(connection: &mut PgConnection, row: &EventRow<'_>) -> Result<(),
     .bind(occurred_utc)
     .fetch_one(&mut *connection)
     .await?;
+    if outbox == Outbox::Skip {
+        return Ok(());
+    }
 
     sqlx::query(
         "INSERT INTO event_store.outbox \
@@ -229,7 +343,7 @@ fn recorded(row: &PgRow) -> Result<RecordedEvent, ReadError> {
     let event_version: i16 = row.try_get("event_version").map_err(column)?;
     let payload: String = row.try_get("payload").map_err(column)?;
     let metadata: String = row.try_get("metadata").map_err(column)?;
-    let occurred_utc: DateTime<Utc> = row.try_get("occurred_utc").map_err(column)?;
+    let Timestamptz(occurred_utc) = row.try_get("occurred_utc").map_err(column)?;
 
     Ok(RecordedEvent {
         global_position,
@@ -243,6 +357,6 @@ fn recorded(row: &PgRow) -> Result<RecordedEvent, ReadError> {
         payload,
         metadata: serde_json::from_str::<EventMetadata>(&metadata)
             .map_err(|error| malformed(format!("metadata does not read: {error}")))?,
-        occurred_utc: Timestamp::from_datetime(occurred_utc),
+        occurred_utc,
     })
 }

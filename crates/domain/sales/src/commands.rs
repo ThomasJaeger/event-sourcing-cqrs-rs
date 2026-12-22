@@ -5,8 +5,8 @@
 //! Unknown fields are refused: a request that carries a field the command does not have was
 //! written against a different contract, and guessing at its meaning is worse than saying so.
 
-use kernel::codec::decode_command;
-use kernel::{CodecError, Command};
+use kernel::codec::{decode_command, encode_command, hyphenated};
+use kernel::{CodecError, Command, CommandBody};
 use serde::{Deserialize, Serialize};
 use shared_kernel::{Address, Money};
 use uuid::Uuid;
@@ -27,14 +27,18 @@ pub enum OrderCommand {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DraftOrder {
+    #[serde(deserialize_with = "hyphenated")]
     pub order_id: Uuid,
+    #[serde(deserialize_with = "hyphenated")]
     pub customer_id: Uuid,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AddOrderLine {
+    #[serde(deserialize_with = "hyphenated")]
     pub order_id: Uuid,
+    #[serde(deserialize_with = "hyphenated")]
     pub line_id: Uuid,
     pub sku: String,
     pub quantity: i32,
@@ -44,13 +48,16 @@ pub struct AddOrderLine {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RemoveOrderLine {
+    #[serde(deserialize_with = "hyphenated")]
     pub order_id: Uuid,
+    #[serde(deserialize_with = "hyphenated")]
     pub line_id: Uuid,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SetOrderShippingAddress {
+    #[serde(deserialize_with = "hyphenated")]
     pub order_id: Uuid,
     pub shipping_address: Address,
 }
@@ -58,20 +65,24 @@ pub struct SetOrderShippingAddress {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlaceOrder {
+    #[serde(deserialize_with = "hyphenated")]
     pub order_id: Uuid,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CancelOrder {
+    #[serde(deserialize_with = "hyphenated")]
     pub order_id: Uuid,
     pub reason: String,
+    #[serde(deserialize_with = "hyphenated")]
     pub issued_by_user_id: Uuid,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ShipOrder {
+    #[serde(deserialize_with = "hyphenated")]
     pub order_id: Uuid,
     pub carrier: String,
     pub tracking_number: String,
@@ -81,10 +92,13 @@ pub struct ShipOrder {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MarkOrderCompleted {
+    #[serde(deserialize_with = "hyphenated")]
     pub order_id: Uuid,
 }
 
 impl Command for OrderCommand {
+    const TYPE_NAMESPACE: &'static str = "EventSourcingCqrs.Application.Commands.Sales";
+
     const COMMAND_TYPES: &'static [&'static str] = &[
         "DraftOrder",
         "AddOrderLine",
@@ -122,7 +136,7 @@ impl Command for OrderCommand {
         }
     }
 
-    fn decode(command_type: &str, payload: &str) -> Result<Self, CodecError> {
+    fn decode(command_type: &str, payload: impl CommandBody) -> Result<Self, CodecError> {
         let command = match command_type {
             "DraftOrder" => Self::DraftOrder(decode_command(command_type, payload)?),
             "AddOrderLine" => Self::AddOrderLine(decode_command(command_type, payload)?),
@@ -143,5 +157,20 @@ impl Command for OrderCommand {
             }
         };
         Ok(command)
+    }
+
+    fn encode(&self) -> Result<String, CodecError> {
+        match self {
+            Self::DraftOrder(command) => encode_command("DraftOrder", command),
+            Self::AddOrderLine(command) => encode_command("AddOrderLine", command),
+            Self::RemoveOrderLine(command) => encode_command("RemoveOrderLine", command),
+            Self::SetOrderShippingAddress(command) => {
+                encode_command("SetOrderShippingAddress", command)
+            }
+            Self::PlaceOrder(command) => encode_command("PlaceOrder", command),
+            Self::CancelOrder(command) => encode_command("CancelOrder", command),
+            Self::ShipOrder(command) => encode_command("ShipOrder", command),
+            Self::MarkOrderCompleted(command) => encode_command("MarkOrderCompleted", command),
+        }
     }
 }

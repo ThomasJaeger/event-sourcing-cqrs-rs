@@ -1,6 +1,13 @@
 [workspace]
 resolver = "3"
-members = ["crates/platform/*", "crates/domain/*"]
+members = [
+    "crates/platform/*",
+    "crates/domain/*",
+    "crates/workflows/*",
+    "crates/read-models/*",
+    "crates/services/*",
+    "crates/hosts/*",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,24 +18,70 @@ publish = false
 
 [workspace.dependencies]
 # Workspace crates.
+access = { path = "crates/domain/access" }
+application = { path = "crates/platform/application" }
+billing = { path = "crates/domain/billing" }
+commerce = { path = "crates/services/commerce" }
+csharp-peer = { path = "crates/platform/csharp-peer" }
+current-roles = { path = "crates/read-models/current-roles" }
+customer-summary = { path = "crates/read-models/customer-summary" }
+dynamodb-testing = { path = "crates/platform/dynamodb-testing" }
 event-store-contract = { path = "crates/platform/event-store-contract" }
+event-store-dynamodb = { path = "crates/platform/event-store-dynamodb" }
+event-store-kurrent = { path = "crates/platform/event-store-kurrent" }
 event-store-memory = { path = "crates/platform/event-store-memory" }
+event-store-postgres = { path = "crates/platform/event-store-postgres" }
+event-store-sqlserver = { path = "crates/platform/event-store-sqlserver" }
+fulfillment = { path = "crates/domain/fulfillment" }
+hosting = { path = "crates/platform/hosting" }
+inventory-dashboard = { path = "crates/read-models/inventory-dashboard" }
 kernel = { path = "crates/platform/kernel" }
+kurrent-testing = { path = "crates/platform/kurrent-testing" }
+order-detail = { path = "crates/read-models/order-detail" }
+order-fulfillment = { path = "crates/workflows/order-fulfillment" }
+order-id-to-payment-id = { path = "crates/read-models/order-id-to-payment-id" }
+order-list = { path = "crates/read-models/order-list" }
+order-throughput = { path = "crates/read-models/order-throughput" }
+postgres-testing = { path = "crates/platform/postgres-testing" }
+process-testing = { path = "crates/platform/process-testing" }
+process-manager = { path = "crates/platform/process-manager" }
+projection = { path = "crates/platform/projection" }
+projection-postgres = { path = "crates/platform/projection-postgres" }
+returns = { path = "crates/workflows/returns" }
 sales = { path = "crates/domain/sales" }
 scenarios = { path = "crates/platform/scenarios" }
 shared-kernel = { path = "crates/domain/shared-kernel" }
+sku-to-inventory-id = { path = "crates/read-models/sku-to-inventory-id" }
+sqlserver-testing = { path = "crates/platform/sqlserver-testing" }
 
 # Third-party crates. Every entry here is a decision recorded in docs/adr/0005-dependency-set.md;
 # adding one means amending that ADR first.
+aws-config = { version = "1.15.0", default-features = false, features = ["behavior-version-latest", "rt-tokio"] }
+aws-sdk-dynamodb = { version = "1.144.0", default-features = false, features = ["behavior-version-latest", "rt-tokio"] }
+aws-sdk-dynamodbstreams = { version = "1.130.0", default-features = false, features = ["behavior-version-latest", "rt-tokio"] }
+aws-smithy-http-client = { version = "1.6.1", default-features = false, features = ["rustls-ring"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+base64 = "0.22.1"
 chrono = { version = "0.4.46", default-features = false, features = ["std", "clock"] }
+hmac = "0.13.0"
+hyper = { version = "1.13.1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", default-features = false, features = ["http1", "server", "server-graceful", "service", "tokio"] }
+kurrentdb = "1.2.0"
+rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "pem", "ring"] }
 rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["raw_value"] }
 sha2 = "0.11.3"
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "chrono"] }
-testcontainers-modules = { version = "0.16.0", features = ["postgres"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-native-roots", "postgres", "uuid", "chrono", "rust_decimal"] }
+testcontainers-modules = { version = "0.16.0", features = ["postgres", "mssql_server"] }
 thiserror = "2.0.21"
-tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "sync"] }
+tiberius = { version = "0.13.0", default-features = false, features = ["tds80", "rustls", "chrono"] }
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+tokio-util = { version = "0.7.20", default-features = false, features = ["compat"] }
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "env-filter", "tracing-log"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 
 [workspace.lints.rust]

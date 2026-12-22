@@ -6,8 +6,11 @@
 //! shape to the current one. Because the enum is closed, adding a variant breaks every
 //! `match` that does not handle it, encoding included.
 
+use std::fmt;
+
 use serde::Serialize;
-use serde::de::DeserializeOwned;
+use serde::de::{self, DeserializeOwned, Deserializer, Unexpected, Visitor};
+use uuid::Uuid;
 
 /// Why a payload or command did not encode or decode.
 #[derive(Debug, thiserror::Error)]
@@ -34,6 +37,12 @@ pub enum CodecError {
     #[error("command '{command_type}' does not match its shape")]
     MalformedCommand {
         command_type: String,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("could not encode command '{command_type}'")]
+    EncodeCommand {
+        command_type: &'static str,
         #[source]
         source: serde_json::Error,
     },
@@ -93,13 +102,74 @@ pub fn decode_payload<P: DeserializeOwned>(
     })
 }
 
+/// A body a command is read from: the stored form's JSON text, which `&str` reads, or a host's
+/// own request form of the same record, such as the API's (ADR 0010). Either way the aggregate's
+/// catalog of wire names is the one router from a name to a record.
+pub trait CommandBody {
+    /// Reads the body as one command record. The wire name only labels the error.
+    fn read<C: DeserializeOwned>(self, command_type: &str) -> Result<C, CodecError>;
+}
+
+/// The stored form: the snake_case JSON C# writes when it keeps a command.
+impl CommandBody for &str {
+    fn read<C: DeserializeOwned>(self, command_type: &str) -> Result<C, CodecError> {
+        serde_json::from_str(self).map_err(|source| CodecError::MalformedCommand {
+            command_type: command_type.to_owned(),
+            source,
+        })
+    }
+}
+
+/// Reads a Guid in the one text form C# writes and System.Text.Json reads: 36 characters, the
+/// hex digits in either case, hyphenated. The `uuid` crate alone also reads the simple, braced and
+/// URN forms, which a C# host refuses, so every Guid in a command record reads through this, as
+/// `#[serde(deserialize_with = "hyphenated")]`. A command is the request a client sends, and a
+/// client this edition accepts must be one C# accepts (ADR 0010).
+pub fn hyphenated<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Uuid, D::Error> {
+    deserializer.deserialize_str(Hyphenated)
+}
+
+struct Hyphenated;
+
+impl Visitor<'_> for Hyphenated {
+    type Value = Uuid;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a Guid as 32 hex digits in hyphenated groups of 8, 4, 4, 4 and 12")
+    }
+
+    fn visit_str<E: de::Error>(self, text: &str) -> Result<Uuid, E> {
+        parse_hyphenated(text).ok_or_else(|| E::invalid_value(Unexpected::Str(text), &self))
+    }
+}
+
+/// Reads text as a Guid in its hyphenated form alone, the rule [`hyphenated`] reads a command's
+/// Guids by, for a Guid that arrives inside a string rather than as one: a page's resource id,
+/// say, which C# declares as text and parses itself (ADR 0012).
+pub fn parse_hyphenated(text: &str) -> Option<Uuid> {
+    // Thirty-six characters admit no form but the hyphenated one: the simple form has 32, the
+    // braced 38 and the URN 45.
+    if text.len() != 36 {
+        return None;
+    }
+    Uuid::try_parse(text).ok()
+}
+
 /// Decodes one command body. Commands carry no schema version: they are requests, never stored.
 pub fn decode_command<C: DeserializeOwned>(
     command_type: &str,
-    payload: &str,
+    payload: impl CommandBody,
 ) -> Result<C, CodecError> {
-    serde_json::from_str(payload).map_err(|source| CodecError::MalformedCommand {
-        command_type: command_type.to_owned(),
+    payload.read(command_type)
+}
+
+/// Encodes one command body under its wire name, which only labels the error.
+pub fn encode_command<C: Serialize>(
+    command_type: &'static str,
+    command: &C,
+) -> Result<String, CodecError> {
+    serde_json::to_string(command).map_err(|source| CodecError::EncodeCommand {
+        command_type,
         source,
     })
 }

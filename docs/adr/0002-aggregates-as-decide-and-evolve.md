@@ -50,3 +50,11 @@ models.
 - The handler's load, decide and append path is one generic function for every aggregate.
 - A reader coming from the C# code finds the same rules in the same order. The check order inside
   each C# method decides which error wins, and the Rust `decide` arms follow it line for line.
+
+## Amendment: a stream that misses a version (December 2026)
+
+The handler takes the head from the stored versions and refuses a stream that skips one, with
+`ReadError::MissingVersion`, before `evolve` sees an event. It used to take the last row's version for
+the head whatever came before it, so it could decide on a state that never saw the missing event and
+append after it. An outside review of the DynamoDB store found this, and it held on every store
+(ADR 0016).

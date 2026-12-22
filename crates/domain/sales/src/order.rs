@@ -39,6 +39,22 @@ impl fmt::Display for OrderStatus {
     }
 }
 
+impl OrderStatus {
+    /// The status whose name, as `Display` writes it, is `name`, compared as C#'s case-sensitive
+    /// `Enum.Parse` compares it. The read models store a status by that name.
+    pub fn named(name: &str) -> Option<Self> {
+        [
+            Self::Draft,
+            Self::Placed,
+            Self::Cancelled,
+            Self::Shipped,
+            Self::Completed,
+        ]
+        .into_iter()
+        .find(|status| status.to_string() == name)
+    }
+}
+
 /// An order, as far as its decisions need to know it.
 ///
 /// The state holds only what some rule reads. The SKU and the address text live in the events
@@ -108,6 +124,17 @@ impl Aggregate for Order {
 }
 
 impl Order {
+    /// Where the order stands, or `None` before it is drafted. The rules above the aggregate read
+    /// it, as C#'s handlers read `Order.Status`.
+    pub fn status(&self) -> Option<OrderStatus> {
+        self.drafted.as_ref().map(|order| order.status)
+    }
+
+    /// The customer the order was drafted for, or `None` before it is drafted.
+    pub fn customer_id(&self) -> Option<Uuid> {
+        self.drafted.as_ref().map(|order| order.customer_id)
+    }
+
     // The C# reference leaves a second draft of the same id to the event store's concurrency
     // check. Here it is a rule of its own, checked before anything about the request.
     fn draft(

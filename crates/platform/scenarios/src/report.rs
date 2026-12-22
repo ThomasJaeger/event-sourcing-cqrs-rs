@@ -39,7 +39,7 @@ impl Report {
             .push(format!("scenario '{scenario}': {problem}"));
     }
 
-    pub(crate) fn into_result(self, summary: Summary) -> Result<Summary, Report> {
+    pub(crate) fn into_result<S>(self, summary: S) -> Result<S, Report> {
         if self.problems.is_empty() {
             Ok(summary)
         } else {
@@ -68,3 +68,16 @@ impl fmt::Display for Report {
 }
 
 impl std::error::Error for Report {}
+
+/// Lines listed one per row with their index, as a failure shows what it expected and found.
+pub(crate) fn numbered(lines: &[String]) -> String {
+    if lines.is_empty() {
+        return "      (nothing)".to_owned();
+    }
+    lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| format!("      [{index}] {line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}

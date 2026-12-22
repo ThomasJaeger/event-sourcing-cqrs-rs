@@ -54,3 +54,53 @@ that thinks a scenario is wrong stops and says so. It does not edit the file to 
   deliberate mutations of the runner each failed at least one of those tests.
 - The file is language-neutral. Commands and events are addressed by wire name, so another
   implementation of the same model can run the same file.
+
+## Amendment: workflows (December 2026)
+
+Process managers are specified the same way, in `specs/workflows/{workflow}.scenarios.json`, and
+`scenarios::verify_process_manager` runs the file (ADR 0006; `docs/spec-format.md`, "Workflows").
+A workflow scenario lists effects where an aggregate scenario lists events: every send, schedule,
+cancel and save, in the order the reaction makes them, because the order is behavior. Sends
+compare by the command's stored text, so every command now has one (`Command::encode`).
+
+- The replay runs both workflow files against the C# handlers, in a world built from each
+  scenario, and requires the same effects in the same order. With the aggregates, the seven files
+  hold 376 scenarios: 367 matched, 9 explained, none unexplained.
+- Mutation testing keeps the files honest here too. A mutation a specification cannot see is
+  either a scenario to add or an equivalence to explain. The first pass over the two workflow
+  crates left ten survivors. Scenarios added since catch nine of them, and each was replayed
+  against C# before a crate ran it. The tenth is explained in `specs/workflows/model.md`,
+  hotspot 12.
+
+## Amendment: read models (December 2026)
+
+Read models are specified the same way, in `specs/read-models/{read-model}.scenarios.json`, and
+`scenarios::verify_read_model` runs the file (ADR 0007; `docs/spec-format.md`, "Read models").
+A read-model scenario delivers stored events at given positions and lists what a reader of the
+tables sees afterwards: the checkpoint, every row of every table in PostgreSQL's text, and the
+notification the last delivery published. Rows compare as text because the text is what a
+reader gets: a total of `37.50` reads back as `37.5000`.
+
+- Each read-model crate runs its file twice, in memory and against PostgreSQL 16, so the
+  in-memory tables cannot drift from the SQL unseen.
+- The replay runs the three read-model files against the C# projections and their PostgreSQL
+  stores, in PostgreSQL 16 in a container. This is the replay's first package,
+  `Testcontainers.PostgreSql` at 4.14.0, the version the C# tests pin. With the earlier files,
+  the ten files hold 439 scenarios: 430 matched, 9 explained, none unexplained. A run over 36
+  deliberately wrong read-model expectations flagged every one of them and nothing else.
+- Mutation testing caught all 49 mutations of the three read-model crates. The first pass left
+  two survivors, and each exposed a weakness in what the run could see. A projection that took a
+  shipment's scheduled time from its delivery instead of its payload passed, because the
+  scenarios gave the event and its delivery the same instant. Every lifecycle event now carries a
+  delivery time of its own, and three mutations of the same kind were added and caught. A row
+  query that left its order to the database passed, because the test image's default collation
+  sorts by byte. The test cluster now uses one that does not (ADR 0007).
+- An independent review then found what neither run could reach, because no scenario held the
+  value: Npgsql stores `DateTime.MinValue` and `MaxValue` as the infinities, and sqlx could
+  not read those back. Its fixes added six order-list scenarios and 23 mutations across the
+  read-model and platform crates, all caught. Two were caught only after their tests were
+  tightened. A read of an instant beyond .NET's range passed because PostgreSQL refused the
+  untyped statement before the decode ran. A write of `DateTime.MinValue` that skipped the
+  encoding passed because `-infinity` and the finite first instant read back alike. Every
+  instant column now has a scenario that writes `DateTime.MaxValue` last, which reads back whole
+  only from `infinity`.

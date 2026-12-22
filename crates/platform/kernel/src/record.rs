@@ -54,3 +54,29 @@ impl RecordedEvent {
         }
     }
 }
+
+/// An appended event as the outbox relays it to its consumers: the read models, then the
+/// workflows. The outbox keeps neither the stream nor the version, because no consumer needs
+/// them; the event's id and tenant travel in its metadata.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RelayedEvent {
+    pub global_position: i64,
+    pub event_type: String,
+    pub event_version: u16,
+    pub payload: String,
+    pub metadata: EventMetadata,
+    pub occurred_utc: Timestamp,
+}
+
+impl From<RecordedEvent> for RelayedEvent {
+    fn from(event: RecordedEvent) -> Self {
+        Self {
+            global_position: event.global_position,
+            event_type: event.event_type,
+            event_version: event.event_version,
+            payload: event.payload,
+            metadata: event.metadata,
+            occurred_utc: event.occurred_utc,
+        }
+    }
+}

@@ -1,0 +1,770 @@
+{
+  "process_manager": "Return",
+  "defaults": { "occurred_utc": "2026-03-25T10:00:00Z" },
+  "rules": [
+    { "id": "return_starts_on_shipment_return", "rule": "A returned shipment starts the return workflow for the shipment's order." },
+    { "id": "restock_every_line", "rule": "Every returned line is restocked at the inventory its SKU maps to, by the quantity returned, eight lines to a batch. Lines that share a SKU are sent one after another." },
+    { "id": "void_after_restock", "rule": "Once every line is restocked, the workflow voids the payment the order maps to and completes." },
+    { "id": "stuck_without_compensation", "rule": "A step that fails halts the return at Stuck with a reason for the person who resolves it. The workflow reverses nothing it already did." },
+    { "id": "conflicts_escape", "rule": "A write conflict while restocking fails the delivery so it can be retried, instead of making the return stuck. The other SKUs in its batch are still sent." },
+    { "id": "pipeline_failures_escape", "rule": "When the command pipeline fails for a reason outside the business, the delivery fails so it can be retried. A failure like that never makes the return stuck." },
+    { "id": "redelivery_resumes", "rule": "A redelivered return resumes from the last step it saved and sends again under the same idempotency keys." },
+    { "id": "terminal_is_final", "rule": "A completed or stuck return ignores every later delivery." },
+    { "id": "shipment_must_exist", "rule": "A return for a shipment that does not exist fails." },
+    { "id": "tenant_streams", "rule": "A return for another tenant runs on that tenant's streams, and its idempotency keys name its stream." }
+  ],
+  "scenarios": [
+    {
+      "name": "A returned shipment restocks every line, voids the payment and completes",
+      "rule": "void_after_restock",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "InventoryRestockRecorded", "data": {} }] },
+          { "send": { "command": "VoidPayment", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:void-payment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Void for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "PaymentVoidRecorded", "data": {} }, { "type": "ReturnProcessingCompleted", "data": {} }] }
+        ]
+      }
+    },
+    {
+      "name": "The return starts on the order of the returned shipment",
+      "rule": "return_starts_on_shipment_return",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 3 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 3, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "InventoryRestockRecorded", "data": {} }] },
+          { "send": { "command": "VoidPayment", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:void-payment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Void for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "PaymentVoidRecorded", "data": {} }, { "type": "ReturnProcessingCompleted", "data": {} }] }
+        ]
+      }
+    },
+    {
+      "name": "Returned lines that share a SKU are restocked one after another",
+      "rule": "restock_every_line",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "9e4b7c25-3d6a-4f18-8b2c-5a1e0f9d7c64", "sku": "SKU-1001", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:9e4b7c253d6a4f188b2c5a1e0f9d7c64", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "InventoryRestockRecorded", "data": {} }] },
+          { "send": { "command": "VoidPayment", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:void-payment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Void for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "PaymentVoidRecorded", "data": {} }, { "type": "ReturnProcessingCompleted", "data": {} }] }
+        ]
+      }
+    },
+    {
+      "name": "A ninth returned line starts a second batch",
+      "rule": "restock_every_line",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000001-5e1f-4c2a-9b3d-000000000001", "sku": "SKU-1001", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000002-5e1f-4c2a-9b3d-000000000002", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000003-5e1f-4c2a-9b3d-000000000003", "sku": "SKU-1001", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000004-5e1f-4c2a-9b3d-000000000004", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000005-5e1f-4c2a-9b3d-000000000005", "sku": "SKU-1001", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000006-5e1f-4c2a-9b3d-000000000006", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000007-5e1f-4c2a-9b3d-000000000007", "sku": "SKU-1001", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000008-5e1f-4c2a-9b3d-000000000008", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000009-5e1f-4c2a-9b3d-000000000009", "sku": "SKU-1001", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000015e1f4c2a9b3d000000000001", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000035e1f4c2a9b3d000000000003", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000055e1f4c2a9b3d000000000005", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000075e1f4c2a9b3d000000000007", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000025e1f4c2a9b3d000000000002", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000045e1f4c2a9b3d000000000004", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000065e1f4c2a9b3d000000000006", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000085e1f4c2a9b3d000000000008", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000095e1f4c2a9b3d000000000009", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "InventoryRestockRecorded", "data": {} }] },
+          { "send": { "command": "VoidPayment", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:void-payment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Void for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "PaymentVoidRecorded", "data": {} }, { "type": "ReturnProcessingCompleted", "data": {} }] }
+        ]
+      }
+    },
+    {
+      "name": "A line whose SKU maps to no inventory leaves the return stuck without a void",
+      "rule": "stuck_without_compensation",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "ReturnProcessingStuck", "data": { "reason": "Restock for order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10 could not complete: line 5d8c2a176e4f4b93a1c08f2e7d6b4a39: no inventory mapping for SKU SKU-2002. 1 line(s) were restocked and are not reversed." } }] }
+        ]
+      }
+    },
+    {
+      "name": "A restock Inventory refuses leaves the return stuck with Inventory's reason",
+      "rule": "stuck_without_compensation",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "outcomes": [
+        { "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "rejected": "Inventory must be created before it can be changed." }
+      ],
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "ReturnProcessingStuck", "data": { "reason": "Restock for order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10 could not complete: line 5d8c2a176e4f4b93a1c08f2e7d6b4a39: Inventory must be created before it can be changed.. 1 line(s) were restocked and are not reversed." } }] }
+        ]
+      }
+    },
+    {
+      "name": "Every failed line is named in the stuck reason, in line order",
+      "rule": "stuck_without_compensation",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "outcomes": [
+        { "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "rejected": "Inventory must be created before it can be changed." }
+      ],
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "ReturnProcessingStuck", "data": { "reason": "Restock for order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10 could not complete: line 0b7e3f9d2c414a8eb6d571f0a9c2e384: no inventory mapping for SKU SKU-1001; line 5d8c2a176e4f4b93a1c08f2e7d6b4a39: Inventory must be created before it can be changed.. 0 line(s) were restocked and are not reversed." } }] }
+        ]
+      }
+    },
+    {
+      "name": "A missing payment mapping leaves the restocked return stuck",
+      "rule": "stuck_without_compensation",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "InventoryRestockRecorded", "data": {} }] },
+          { "save": [{ "type": "ReturnProcessingStuck", "data": { "reason": "No payment mapping for order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } }] }
+        ]
+      }
+    },
+    {
+      "name": "A void Billing refuses leaves the return stuck after the restock",
+      "rule": "stuck_without_compensation",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "outcomes": [
+        { "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:void-payment", "rejected": "Cannot void payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: payment is Captured." }
+      ],
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "InventoryRestockRecorded", "data": {} }] },
+          { "send": { "command": "VoidPayment", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:void-payment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Void for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "ReturnProcessingStuck", "data": { "reason": "Void payment failed for order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: Cannot void payment 5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247: payment is Captured." } }] }
+        ]
+      }
+    },
+    {
+      "name": "A write conflict on the void counts as a failed void and leaves the return stuck",
+      "rule": "stuck_without_compensation",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "outcomes": [
+        { "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:void-payment", "conflict": { "stream": "payment:5a7d2e9c1b4f4c839e60f3a8b1c6d247", "expected_version": 2 } }
+      ],
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "InventoryRestockRecorded", "data": {} }] },
+          { "send": { "command": "VoidPayment", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:void-payment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Void for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "ReturnProcessingStuck", "data": { "reason": "Void payment failed for order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10: Concurrency conflict on stream payment:5a7d2e9c1b4f4c839e60f3a8b1c6d247 at expected version 2." } }] }
+        ]
+      }
+    },
+    {
+      "name": "A write conflict while restocking fails the delivery after the batch's other SKUs are sent",
+      "rule": "conflicts_escape",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "9e4b7c25-3d6a-4f18-8b2c-5a1e0f9d7c64", "sku": "SKU-1001", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "outcomes": [
+        { "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "conflict": { "stream": "inventory:4e1c9b723a5d4f809c6e2b7d8a1f5e34", "expected_version": 5 } }
+      ],
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } }
+        ],
+        "error": { "message": "Concurrency conflict on stream inventory:4e1c9b723a5d4f809c6e2b7d8a1f5e34 at expected version 5." }
+      }
+    },
+    {
+      "name": "A retried return restocks every line again under the same keys",
+      "rule": "redelivery_resumes",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          },
+          {
+            "stream": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10",
+            "events": [
+              { "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "then": {
+        "effects": [
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "InventoryRestockRecorded", "data": {} }] },
+          { "send": { "command": "VoidPayment", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:void-payment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Void for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "PaymentVoidRecorded", "data": {} }, { "type": "ReturnProcessingCompleted", "data": {} }] }
+        ]
+      }
+    },
+    {
+      "name": "A retried return that had restocked only voids the payment",
+      "rule": "redelivery_resumes",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          },
+          {
+            "stream": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10",
+            "events": [
+              { "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+              { "type": "InventoryRestockRecorded", "data": {} }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "then": {
+        "effects": [
+          { "send": { "command": "VoidPayment", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:void-payment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Void for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "PaymentVoidRecorded", "data": {} }, { "type": "ReturnProcessingCompleted", "data": {} }] }
+        ]
+      }
+    },
+    {
+      "name": "A completed return ignores a redelivery",
+      "rule": "terminal_is_final",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          },
+          {
+            "stream": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10",
+            "events": [
+              { "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+              { "type": "InventoryRestockRecorded", "data": {} },
+              { "type": "PaymentVoidRecorded", "data": {} },
+              { "type": "ReturnProcessingCompleted", "data": {} }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "then": {
+        "effects": []
+      }
+    },
+    {
+      "name": "A stuck return ignores a redelivery",
+      "rule": "terminal_is_final",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          },
+          {
+            "stream": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10",
+            "events": [
+              { "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } },
+              { "type": "ReturnProcessingStuck", "data": { "reason": "Restock for order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10 could not complete: line 5d8c2a176e4f4b93a1c08f2e7d6b4a39: no inventory mapping for SKU SKU-2002. 1 line(s) were restocked and are not reversed." } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "then": {
+        "effects": []
+      }
+    },
+    {
+      "name": "A return for a shipment that does not exist fails",
+      "rule": "shipment_must_exist",
+      "given": {
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "then": {
+        "effects": [],
+        "error": { "message": "Shipment 8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58 not found handling ShipmentReturned." }
+      }
+    },
+    {
+      "name": "A return under another tenant runs on that tenant's workflow stream",
+      "rule": "tenant_streams",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:3f7c9a2e5b1d4e8fa6c40d9b8e7f1a23:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" }, "tenant": "3f7c9a2e-5b1d-4e8f-a6c4-0d9b8e7f1a23" },
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:3f7c9a2e5b1d4e8fa6c40d9b8e7f1a23:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:3f7c9a2e5b1d4e8fa6c40d9b8e7f1a23:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "InventoryRestockRecorded", "data": {} }] },
+          { "send": { "command": "VoidPayment", "key": "pm-return:3f7c9a2e5b1d4e8fa6c40d9b8e7f1a23:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:void-payment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Void for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "PaymentVoidRecorded", "data": {} }, { "type": "ReturnProcessingCompleted", "data": {} }] }
+        ]
+      }
+    },
+    {
+      "name": "Restock failures are listed in line order, not in the order the lines were sent",
+      "rule": "stuck_without_compensation",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "9e4b7c25-3d6a-4f18-8b2c-5a1e0f9d7c64", "sku": "SKU-1001", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "outcomes": [
+        { "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:9e4b7c253d6a4f188b2c5a1e0f9d7c64", "rejected": "Inventory quantity exceeds the supported range." },
+        { "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "rejected": "Inventory must be created before it can be changed." }
+      ],
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:9e4b7c253d6a4f188b2c5a1e0f9d7c64", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "ReturnProcessingStuck", "data": { "reason": "Restock for order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10 could not complete: line 5d8c2a176e4f4b93a1c08f2e7d6b4a39: Inventory must be created before it can be changed.; line 9e4b7c253d6a4f188b2c5a1e0f9d7c64: Inventory quantity exceeds the supported range.. 1 line(s) were restocked and are not reversed." } }] }
+        ]
+      }
+    },
+    {
+      "name": "Restocks go out one SKU at a time, in the order each SKU first appears in the shipment",
+      "rule": "restock_every_line",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "9e4b7c25-3d6a-4f18-8b2c-5a1e0f9d7c64", "sku": "SKU-1001", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:9e4b7c253d6a4f188b2c5a1e0f9d7c64", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "InventoryRestockRecorded", "data": {} }] },
+          { "send": { "command": "VoidPayment", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:void-payment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Void for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "PaymentVoidRecorded", "data": {} }, { "type": "ReturnProcessingCompleted", "data": {} }] }
+        ]
+      }
+    },
+    {
+      "name": "An eighth line belongs to the first batch, so it is restocked with its SKU before the ninth",
+      "rule": "restock_every_line",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000001-5e1f-4c2a-9b3d-000000000001", "sku": "SKU-1001", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000002-5e1f-4c2a-9b3d-000000000002", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000003-5e1f-4c2a-9b3d-000000000003", "sku": "SKU-1001", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000004-5e1f-4c2a-9b3d-000000000004", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000005-5e1f-4c2a-9b3d-000000000005", "sku": "SKU-1001", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000006-5e1f-4c2a-9b3d-000000000006", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000007-5e1f-4c2a-9b3d-000000000007", "sku": "SKU-1001", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000008-5e1f-4c2a-9b3d-000000000008", "sku": "SKU-1001", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000009-5e1f-4c2a-9b3d-000000000009", "sku": "SKU-1001", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000015e1f4c2a9b3d000000000001", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000035e1f4c2a9b3d000000000003", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000055e1f4c2a9b3d000000000005", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000075e1f4c2a9b3d000000000007", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000085e1f4c2a9b3d000000000008", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000025e1f4c2a9b3d000000000002", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000045e1f4c2a9b3d000000000004", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000065e1f4c2a9b3d000000000006", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000095e1f4c2a9b3d000000000009", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "InventoryRestockRecorded", "data": {} }] },
+          { "send": { "command": "VoidPayment", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:void-payment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Void for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "PaymentVoidRecorded", "data": {} }, { "type": "ReturnProcessingCompleted", "data": {} }] }
+        ]
+      }
+    },
+    {
+      "name": "A refused restock does not stop the next restock of the same SKU",
+      "rule": "stuck_without_compensation",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "9e4b7c25-3d6a-4f18-8b2c-5a1e0f9d7c64", "sku": "SKU-1001", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "outcomes": [
+        { "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "rejected": "Inventory quantity exceeds the supported range." }
+      ],
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:9e4b7c253d6a4f188b2c5a1e0f9d7c64", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "ReturnProcessingStuck", "data": { "reason": "Restock for order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10 could not complete: line 0b7e3f9d2c414a8eb6d571f0a9c2e384: Inventory quantity exceeds the supported range.. 2 line(s) were restocked and are not reversed." } }] }
+        ]
+      }
+    },
+    {
+      "name": "When two SKUs conflict in one batch, the delivery fails with the first SKU's conflict",
+      "rule": "conflicts_escape",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "9e4b7c25-3d6a-4f18-8b2c-5a1e0f9d7c64", "sku": "SKU-1001", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "outcomes": [
+        { "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "conflict": { "stream": "inventory:4e1c9b723a5d4f809c6e2b7d8a1f5e34", "expected_version": 5 } },
+        { "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "conflict": { "stream": "inventory:9b2e6d418c3a4f75b0e91d7a5c3f2e86", "expected_version": 3 } }
+      ],
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } }
+        ],
+        "error": { "message": "Concurrency conflict on stream inventory:4e1c9b723a5d4f809c6e2b7d8a1f5e34 at expected version 5." }
+      }
+    },
+    {
+      "name": "A conflict in the first batch fails the delivery before the second batch is sent",
+      "rule": "conflicts_escape",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000001-5e1f-4c2a-9b3d-000000000001", "sku": "SKU-1001", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000002-5e1f-4c2a-9b3d-000000000002", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000003-5e1f-4c2a-9b3d-000000000003", "sku": "SKU-1001", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000004-5e1f-4c2a-9b3d-000000000004", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000005-5e1f-4c2a-9b3d-000000000005", "sku": "SKU-1001", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000006-5e1f-4c2a-9b3d-000000000006", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000007-5e1f-4c2a-9b3d-000000000007", "sku": "SKU-1001", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000008-5e1f-4c2a-9b3d-000000000008", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "7a000009-5e1f-4c2a-9b3d-000000000009", "sku": "SKU-1001", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "outcomes": [
+        { "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000025e1f4c2a9b3d000000000002", "conflict": { "stream": "inventory:9b2e6d418c3a4f75b0e91d7a5c3f2e86", "expected_version": 4 } }
+      ],
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000015e1f4c2a9b3d000000000001", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000035e1f4c2a9b3d000000000003", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000055e1f4c2a9b3d000000000005", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000075e1f4c2a9b3d000000000007", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:7a0000025e1f4c2a9b3d000000000002", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } }
+        ],
+        "error": { "message": "Concurrency conflict on stream inventory:9b2e6d418c3a4f75b0e91d7a5c3f2e86 at expected version 4." }
+      }
+    },
+    {
+      "name": "A void the command pipeline cannot deliver fails the delivery instead of leaving the return stuck",
+      "rule": "pipeline_failures_escape",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "outcomes": [
+        { "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:void-payment", "failed": "The command pipeline did not answer." }
+      ],
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "save": [{ "type": "InventoryRestockRecorded", "data": {} }] },
+          { "send": { "command": "VoidPayment", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:void-payment", "data": { "payment_id": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247", "reason": "Void for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } }
+        ],
+        "error": { "message": "The command pipeline did not answer." }
+      }
+    },
+    {
+      "name": "A restock the command pipeline cannot deliver fails the delivery after the batch's other SKUs are sent",
+      "rule": "pipeline_failures_escape",
+      "given": {
+        "streams": [
+          {
+            "stream": "shipment:8c3f5a197b2e4d64a0f16e9d3c2b7a58",
+            "events": [
+              { "type": "ShipmentScheduled", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "destination": { "street": "1 Main St", "city": "Smalltown", "postal_code": "12345", "country": "US" }, "lines": [{ "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "0b7e3f9d-2c41-4a8e-b6d5-71f0a9c2e384", "sku": "SKU-1001", "quantity": 2 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "5d8c2a17-6e4f-4b93-a1c0-8f2e7d6b4a39", "sku": "SKU-2002", "quantity": 1 }, { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "line_id": "9e4b7c25-3d6a-4f18-8b2c-5a1e0f9d7c64", "sku": "SKU-1001", "quantity": 1 }], "scheduled_utc": "2026-03-14T10:00:00Z" } },
+              { "type": "ShipmentDispatched", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "carrier_reference": "UPS 1Z999AA10123456784", "dispatched_utc": "2026-03-15T08:00:00Z" } },
+              { "type": "ShipmentDelivered", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "delivered_utc": "2026-03-18T17:00:00Z" } },
+              { "type": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } }
+            ]
+          }
+        ],
+        "lookups": { "sku_to_inventory_id": { "SKU-1001": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "SKU-2002": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86" }, "order_id_to_payment_id": { "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10": "5a7d2e9c-1b4f-4c83-9e60-f3a8b1c6d247" } }
+      },
+      "when": { "event": "ShipmentReturned", "data": { "shipment_id": "8c3f5a19-7b2e-4d64-a0f1-6e9d3c2b7a58", "reason": "Arrived damaged", "returned_utc": "2026-03-25T10:00:00Z" } },
+      "outcomes": [
+        { "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "failed": "The command pipeline did not answer." }
+      ],
+      "then": {
+        "effects": [
+          { "save": [{ "type": "ReturnProcessingStarted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10" } }] },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:0b7e3f9d2c414a8eb6d571f0a9c2e384", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "quantity_delta": 2, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } },
+          { "send": { "command": "AdjustInventory", "key": "pm-return:6f2b1c1e4b8a4d6e9a510c3f7d2e8a10:restock:5d8c2a176e4f4b93a1c08f2e7d6b4a39", "data": { "inventory_id": "9b2e6d41-8c3a-4f75-b0e9-1d7a5c3f2e86", "quantity_delta": 1, "reason": "Restock for returned order 6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10." } } }
+        ],
+        "error": { "message": "The command pipeline did not answer." }
+      }
+    }
+  ]
+}

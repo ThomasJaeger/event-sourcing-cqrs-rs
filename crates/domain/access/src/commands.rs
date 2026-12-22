@@ -5,8 +5,8 @@
 //! Unknown fields are refused: a request that carries a field the command does not have was
 //! written against a different contract, and guessing at its meaning is worse than saying so.
 
-use kernel::codec::decode_command;
-use kernel::{CodecError, Command};
+use kernel::codec::{decode_command, encode_command, hyphenated};
+use kernel::{CodecError, Command, CommandBody};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -24,6 +24,7 @@ pub enum UserRolesCommand {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssignRole {
+    #[serde(deserialize_with = "hyphenated")]
     pub user_id: Uuid,
     pub role: Role,
 }
@@ -31,11 +32,14 @@ pub struct AssignRole {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RevokeRole {
+    #[serde(deserialize_with = "hyphenated")]
     pub user_id: Uuid,
     pub role: Role,
 }
 
 impl Command for UserRolesCommand {
+    const TYPE_NAMESPACE: &'static str = "EventSourcingCqrs.Application.Commands.Access";
+
     const COMMAND_TYPES: &'static [&'static str] = &["AssignRole", "RevokeRole"];
 
     fn command_type(&self) -> &'static str {
@@ -52,7 +56,7 @@ impl Command for UserRolesCommand {
         }
     }
 
-    fn decode(command_type: &str, payload: &str) -> Result<Self, CodecError> {
+    fn decode(command_type: &str, payload: impl CommandBody) -> Result<Self, CodecError> {
         let command = match command_type {
             "AssignRole" => Self::AssignRole(decode_command(command_type, payload)?),
             "RevokeRole" => Self::RevokeRole(decode_command(command_type, payload)?),
@@ -63,6 +67,13 @@ impl Command for UserRolesCommand {
             }
         };
         Ok(command)
+    }
+
+    fn encode(&self) -> Result<String, CodecError> {
+        match self {
+            Self::AssignRole(command) => encode_command("AssignRole", command),
+            Self::RevokeRole(command) => encode_command("RevokeRole", command),
+        }
     }
 }
 

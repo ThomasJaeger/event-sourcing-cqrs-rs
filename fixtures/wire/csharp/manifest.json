@@ -162,6 +162,114 @@
     "event_version": 1
   },
   {
+    "file": "OrderFulfillmentStarted.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "OrderFulfillmentStarted",
+    "event_version": 1
+  },
+  {
+    "file": "PaymentAuthorizationRecorded.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "PaymentAuthorizationRecorded",
+    "event_version": 1
+  },
+  {
+    "file": "ReservationSucceeded.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "ReservationSucceeded",
+    "event_version": 1
+  },
+  {
+    "file": "ReservationFailed.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "ReservationFailed",
+    "event_version": 1
+  },
+  {
+    "file": "InventoryReservationsCompleted.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "InventoryReservationsCompleted",
+    "event_version": 1
+  },
+  {
+    "file": "ShipmentSchedulingRequested.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "ShipmentSchedulingRequested",
+    "event_version": 1
+  },
+  {
+    "file": "ShipmentDispatchRecorded.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "ShipmentDispatchRecorded",
+    "event_version": 1
+  },
+  {
+    "file": "ShipmentDeliveryRecorded.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "ShipmentDeliveryRecorded",
+    "event_version": 1
+  },
+  {
+    "file": "OrderFulfillmentCancellationStarted.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "OrderFulfillmentCancellationStarted",
+    "event_version": 1
+  },
+  {
+    "file": "ReservationReleased.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "ReservationReleased",
+    "event_version": 1
+  },
+  {
+    "file": "PaymentVoidRequested.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "PaymentVoidRequested",
+    "event_version": 1
+  },
+  {
+    "file": "OrderFulfillmentCompleted.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "OrderFulfillmentCompleted",
+    "event_version": 1
+  },
+  {
+    "file": "OrderFulfillmentCompleted.cancelled.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "OrderFulfillmentCompleted",
+    "event_version": 1
+  },
+  {
+    "file": "ReturnProcessingStarted.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "ReturnProcessingStarted",
+    "event_version": 1
+  },
+  {
+    "file": "InventoryRestockRecorded.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "InventoryRestockRecorded",
+    "event_version": 1
+  },
+  {
+    "file": "PaymentVoidRecorded.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "PaymentVoidRecorded",
+    "event_version": 1
+  },
+  {
+    "file": "ReturnProcessingCompleted.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "ReturnProcessingCompleted",
+    "event_version": 1
+  },
+  {
+    "file": "ReturnProcessingStuck.v1.json",
+    "kind": "process_manager_event",
+    "event_type": "ReturnProcessingStuck",
+    "event_version": 1
+  },
+  {
     "file": "EventMetadata.full.json",
     "kind": "metadata",
     "event_type": null,
@@ -176,6 +284,42 @@
   {
     "file": "StreamIds.json",
     "kind": "stream_ids",
+    "event_type": null,
+    "event_version": null
+  },
+  {
+    "file": "ProcessManagerStreamIds.json",
+    "kind": "process_manager_stream_ids",
+    "event_type": null,
+    "event_version": null
+  },
+  {
+    "file": "NotificationEnvelope.order-list.json",
+    "kind": "notification",
+    "event_type": null,
+    "event_version": null
+  },
+  {
+    "file": "CommandFingerprints.json",
+    "kind": "command_fingerprints",
+    "event_type": null,
+    "event_version": null
+  },
+  {
+    "file": "WorkflowLockKeys.json",
+    "kind": "workflow_lock_keys",
+    "event_type": null,
+    "event_version": null
+  },
+  {
+    "file": "Authorization.json",
+    "kind": "authorization",
+    "event_type": null,
+    "event_version": null
+  },
+  {
+    "file": "JsonEscaping.json",
+    "kind": "json_escaping",
     "event_type": null,
     "event_version": null
   }

@@ -1,0 +1,636 @@
+{
+  "read_model": "customer-summary",
+  "defaults": { "occurred_utc": "2026-03-14T10:00:00Z" },
+  "rules": [
+    { "id": "a_placement_opens_the_summary", "rule": "OrderPlaced for a customer the tenant has no summary for opens one: an order count of one, the total's amount as the lifetime value in the total's currency, last_order_utc from the payload's placed_utc (business time), and last_updated_utc from the event's occurred time (system time). It also records the order privately, with its customer, total and placed_utc, because OrderCancelled names the order alone. Nobody is told: no page subscribes to the summary, and C# publishes no notification for it." },
+    { "id": "placements_accumulate", "rule": "Another OrderPlaced for the customer adds one to the count and its total's amount to the lifetime value, and sets last_updated_utc to the event's occurred time. last_order_utc keeps the later of the stored and the new placed_utc, so an older placement arriving later never moves it back." },
+    { "id": "the_first_currency_stays", "rule": "The lifetime value keeps the currency of the placement that opened the summary. A later placement in another currency adds its amount under that currency, as C# trusts an order's single currency and checks nothing. The order's record keeps its own currency." },
+    { "id": "a_cancellation_nets_its_order_out", "rule": "OrderCancelled finds its order's record, takes one off the count and the recorded total's amount off the lifetime value, sets last_updated_utc to the event's occurred time, and deletes the record. last_order_utc stays where it was (C# ADR 0019), so a customer whose only order was cancelled keeps a summary with no orders and the old last order." },
+    { "id": "a_cancellation_with_no_record_changes_nothing", "rule": "An OrderCancelled whose order has no record changes nothing: an order cancelled before it was placed, one cancelled twice, or one placed before the summary was deployed. The checkpoint still moves to it." },
+    { "id": "an_order_placed_twice_keeps_its_first_record", "rule": "A second OrderPlaced for an order its customer already has a record of counts and adds again, but the record keeps the first total, so the order's cancellation takes off only that." },
+    { "id": "tenants_never_mix", "rule": "Every row belongs to the delivery's tenant. The same customer in two tenants has two summaries and the same order two records, and a cancellation in one tenant finds only its own tenant's record and nets only its own tenant's summary." },
+    { "id": "the_checkpoint_skips_what_it_has_seen", "rule": "An event at or below the checkpoint changes nothing: a redelivery, or an older event arriving after a newer one." },
+    { "id": "columns_hold_what_postgresql_stores", "rule": "An amount is stored rounded half away from zero to four places, in the lifetime value and in the order's record alike. The lifetime value's column holds 24 integer digits where an order's total holds 14, so a lifetime value grows past any one order's ceiling. An instant keeps whole microseconds, finer ticks dropped toward 2000-01-01. The first and last instants a .NET DateTime holds are stored as -infinity and infinity, as Npgsql stores them, read back whole, and compared as the earliest and latest of all." },
+    { "id": "an_amount_beyond_the_column_fails", "rule": "A total whose amount, rounded to four places, needs more than 14 integer digits fails the delivery: the order's record cannot hold it, even where the lifetime value could. Nothing is written and the checkpoint stays where it was." },
+    { "id": "an_unreadable_event_fails", "rule": "A handled event the codec cannot read, such as one at a schema version no writer used, fails the delivery and changes nothing." },
+    { "id": "other_events_pass_by", "rule": "An event the summary does not read changes nothing and leaves the checkpoint where it was: the order's other events, and every event another aggregate records." }
+  ],
+  "scenarios": [
+    {
+      "name": "A first placement opens the customer's summary and records the order",
+      "rule": "a_placement_opens_the_summary",
+      "when": { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "37.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-14T09:15:00Z", "last_updated_utc": "2026-03-14T09:15:00.5Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Two customers have two summaries, in the order of their ids",
+      "rule": "a_placement_opens_the_summary",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderPlaced", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "customer_id": "e7b3c9a1-5d2f-4e86-b0a4-c1f8d3e6a927", "total": { "amount": 12.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "37.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-14T09:15:00Z", "last_updated_utc": "2026-03-14T09:15:00.5Z" },
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "e7b3c9a1-5d2f-4e86-b0a4-c1f8d3e6a927", "order_count": 1, "lifetime_value_amount": "12.0000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-15T11:40:00.25Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" },
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "e7b3c9a1-5d2f-4e86-b0a4-c1f8d3e6a927", "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "total_amount": "12.0000", "total_currency": "USD", "placed_utc": "2026-03-15T11:40:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A second placement counts, adds, and moves the last order forward",
+      "rule": "placements_accumulate",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderPlaced", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 12.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 2, "lifetime_value_amount": "49.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-15T11:40:00.25Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "total_amount": "12.0000", "total_currency": "USD", "placed_utc": "2026-03-15T11:40:00Z" },
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "An older placement arriving later leaves the last order where it was",
+      "rule": "placements_accumulate",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderPlaced", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 12.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 2, "lifetime_value_amount": "49.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-15T11:40:00.25Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "total_amount": "12.0000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" },
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-15T11:40:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A placement in another currency adds its amount under the first currency",
+      "rule": "the_first_currency_stays",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderPlaced", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 12.00, "currency": { "code": "EUR" } }, "placed_utc": "2026-03-15T11:40:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 2, "lifetime_value_amount": "49.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-15T11:40:00.25Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "total_amount": "12.0000", "total_currency": "EUR", "placed_utc": "2026-03-15T11:40:00Z" },
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Cancelling an order nets it out and deletes its record",
+      "rule": "a_cancellation_nets_its_order_out",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "position": 2, "event": "OrderPlaced", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 12.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } }
+      ],
+      "when": { "position": 3, "event": "OrderCancelled", "occurred_utc": "2026-03-16T08:05:00.125Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-16T08:05:00Z" } },
+      "then": {
+        "checkpoint": 3,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "12.0000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-16T08:05:00.125Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "total_amount": "12.0000", "total_currency": "USD", "placed_utc": "2026-03-15T11:40:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Cancelling the latest order leaves the last order where it was",
+      "rule": "a_cancellation_nets_its_order_out",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "position": 2, "event": "OrderPlaced", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 12.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } }
+      ],
+      "when": { "position": 3, "event": "OrderCancelled", "occurred_utc": "2026-03-16T08:05:00.125Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-16T08:05:00Z" } },
+      "then": {
+        "checkpoint": 3,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "37.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-16T08:05:00.125Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Cancelling the only order leaves a summary with no orders",
+      "rule": "a_cancellation_nets_its_order_out",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderCancelled", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-16T08:05:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 0, "lifetime_value_amount": "0.0000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-14T09:15:00Z", "last_updated_utc": "2026-03-15T11:40:00.25Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A placement after a cancellation counts from what the cancellation left",
+      "rule": "a_cancellation_nets_its_order_out",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "position": 2, "event": "OrderCancelled", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-16T08:05:00Z" } }
+      ],
+      "when": { "position": 3, "event": "OrderPlaced", "occurred_utc": "2026-03-16T08:05:00.125Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 12.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } },
+      "then": {
+        "checkpoint": 3,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "12.0000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-16T08:05:00.125Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "total_amount": "12.0000", "total_currency": "USD", "placed_utc": "2026-03-15T11:40:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Cancelling an order never placed changes nothing",
+      "rule": "a_cancellation_with_no_record_changes_nothing",
+      "when": { "position": 1, "event": "OrderCancelled", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-16T08:05:00Z" } },
+      "then": {
+        "checkpoint": 1
+      }
+    },
+    {
+      "name": "An order cancelled twice changes nothing the second time",
+      "rule": "a_cancellation_with_no_record_changes_nothing",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "position": 2, "event": "OrderCancelled", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-16T08:05:00Z" } }
+      ],
+      "when": { "position": 3, "event": "OrderCancelled", "occurred_utc": "2026-03-16T08:05:00.125Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-16T08:05:00Z" } },
+      "then": {
+        "checkpoint": 3,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 0, "lifetime_value_amount": "0.0000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-14T09:15:00Z", "last_updated_utc": "2026-03-15T11:40:00.25Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "An order placed twice counts twice and keeps its first record",
+      "rule": "an_order_placed_twice_keeps_its_first_record",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderPlaced", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 12.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 2, "lifetime_value_amount": "49.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-15T11:40:00.25Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "An order placed twice gives back only its first total",
+      "rule": "an_order_placed_twice_keeps_its_first_record",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "position": 2, "event": "OrderPlaced", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 12.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } }
+      ],
+      "when": { "position": 3, "event": "OrderCancelled", "occurred_utc": "2026-03-16T08:05:00.125Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-16T08:05:00Z" } },
+      "then": {
+        "checkpoint": 3,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "12.0000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-16T08:05:00.125Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "The same customer and order in two tenants are two summaries and two records",
+      "rule": "tenants_never_mix",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderPlaced", "tenant": "3c9e5a71-0d2f-4b86-9e13-a7c4f2d8b650", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 12.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "37.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-14T09:15:00Z", "last_updated_utc": "2026-03-14T09:15:00.5Z" },
+            { "tenant_id": "3c9e5a71-0d2f-4b86-9e13-a7c4f2d8b650", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "12.0000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-15T11:40:00.25Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" },
+            { "tenant_id": "3c9e5a71-0d2f-4b86-9e13-a7c4f2d8b650", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "12.0000", "total_currency": "USD", "placed_utc": "2026-03-15T11:40:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A cancellation in one tenant finds no record made in another",
+      "rule": "tenants_never_mix",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderCancelled", "tenant": "3c9e5a71-0d2f-4b86-9e13-a7c4f2d8b650", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-16T08:05:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "37.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-14T09:15:00Z", "last_updated_utc": "2026-03-14T09:15:00.5Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A cancellation nets out only its own tenant's summary",
+      "rule": "tenants_never_mix",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "position": 2, "event": "OrderPlaced", "tenant": "3c9e5a71-0d2f-4b86-9e13-a7c4f2d8b650", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 12.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } }
+      ],
+      "when": { "position": 3, "event": "OrderCancelled", "tenant": "3c9e5a71-0d2f-4b86-9e13-a7c4f2d8b650", "occurred_utc": "2026-03-16T08:05:00.125Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-16T08:05:00Z" } },
+      "then": {
+        "checkpoint": 3,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "37.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-14T09:15:00Z", "last_updated_utc": "2026-03-14T09:15:00.5Z" },
+            { "tenant_id": "3c9e5a71-0d2f-4b86-9e13-a7c4f2d8b650", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 0, "lifetime_value_amount": "0.0000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-16T08:05:00.125Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A placement delivered again changes nothing",
+      "rule": "the_checkpoint_skips_what_it_has_seen",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "37.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-14T09:15:00Z", "last_updated_utc": "2026-03-14T09:15:00.5Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "An older cancellation arriving after a newer event changes nothing",
+      "rule": "the_checkpoint_skips_what_it_has_seen",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "position": 3, "event": "OrderPlaced", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 12.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderCancelled", "occurred_utc": "2026-03-16T08:05:00.125Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-16T08:05:00Z" } },
+      "then": {
+        "checkpoint": 3,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 2, "lifetime_value_amount": "49.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-15T11:40:00.25Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "total_amount": "12.0000", "total_currency": "USD", "placed_utc": "2026-03-15T11:40:00Z" },
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A fifth decimal place rounds half away from zero",
+      "rule": "columns_hold_what_postgresql_stores",
+      "when": { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 12.34565, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "12.3457", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-14T09:15:00Z", "last_updated_utc": "2026-03-14T09:15:00.5Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "12.3457", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A negative fifth place rounds away from zero too",
+      "rule": "columns_hold_what_postgresql_stores",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderPlaced", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": -12.34565, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 2, "lifetime_value_amount": "25.1543", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-15T11:40:00.25Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "total_amount": "-12.3457", "total_currency": "USD", "placed_utc": "2026-03-15T11:40:00Z" },
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "The largest amount an order holds is recorded whole",
+      "rule": "columns_hold_what_postgresql_stores",
+      "when": { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 99999999999999.9999, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "99999999999999.9999", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-14T09:15:00Z", "last_updated_utc": "2026-03-14T09:15:00.5Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "99999999999999.9999", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A lifetime value grows past one order's ceiling",
+      "rule": "columns_hold_what_postgresql_stores",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 60000000000000.12, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderPlaced", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 60000000000000.12, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 2, "lifetime_value_amount": "120000000000000.2400", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-15T11:40:00.25Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "total_amount": "60000000000000.1200", "total_currency": "USD", "placed_utc": "2026-03-15T11:40:00Z" },
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "60000000000000.1200", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A lifetime value past one order's ceiling still nets a cancellation",
+      "rule": "columns_hold_what_postgresql_stores",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 60000000000000.12, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+        { "position": 2, "event": "OrderPlaced", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 60000000000000.12, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } }
+      ],
+      "when": { "position": 3, "event": "OrderCancelled", "occurred_utc": "2026-03-16T08:05:00.125Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "reason": "Customer changed their mind", "issued_by_user_id": "c5e8a2d1-7f3b-4c69-a0e4-9d2b6f81c7a3", "cancelled_utc": "2026-03-16T08:05:00Z" } },
+      "then": {
+        "checkpoint": 3,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "60000000000000.1200", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-16T08:05:00.125Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "total_amount": "60000000000000.1200", "total_currency": "USD", "placed_utc": "2026-03-15T11:40:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Instants keep whole microseconds",
+      "rule": "columns_hold_what_postgresql_stores",
+      "when": { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5000009Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00.1234567Z" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "37.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-14T09:15:00.123456Z", "last_updated_utc": "2026-03-14T09:15:00.5Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00.123456Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "An instant before 2000 drops its finer tick upward",
+      "rule": "columns_hold_what_postgresql_stores",
+      "when": { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "1999-06-30T12:00:00.0000005Z" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "37.5000", "lifetime_value_currency": "USD", "last_order_utc": "1999-06-30T12:00:00.000001Z", "last_updated_utc": "2026-03-14T09:15:00.5Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "1999-06-30T12:00:00.000001Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "The last instant a .NET DateTime holds reads back whole",
+      "rule": "columns_hold_what_postgresql_stores",
+      "when": { "position": 1, "event": "OrderPlaced", "occurred_utc": "9999-12-31T23:59:59.9999999Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "9999-12-31T23:59:59.9999999Z" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "37.5000", "lifetime_value_currency": "USD", "last_order_utc": "9999-12-31T23:59:59.9999999Z", "last_updated_utc": "9999-12-31T23:59:59.9999999Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "9999-12-31T23:59:59.9999999Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "The first instant a .NET DateTime holds reads back whole",
+      "rule": "columns_hold_what_postgresql_stores",
+      "when": { "position": 1, "event": "OrderPlaced", "occurred_utc": "0001-01-01T00:00:00Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "0001-01-01T00:00:00Z" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "37.5000", "lifetime_value_currency": "USD", "last_order_utc": "0001-01-01T00:00:00Z", "last_updated_utc": "0001-01-01T00:00:00Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "0001-01-01T00:00:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A last order at the last instant stays the latest",
+      "rule": "columns_hold_what_postgresql_stores",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "9999-12-31T23:59:59.9999999Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderPlaced", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 12.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 2, "lifetime_value_amount": "49.5000", "lifetime_value_currency": "USD", "last_order_utc": "9999-12-31T23:59:59.9999999Z", "last_updated_utc": "2026-03-15T11:40:00.25Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "total_amount": "12.0000", "total_currency": "USD", "placed_utc": "2026-03-15T11:40:00Z" },
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "9999-12-31T23:59:59.9999999Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A last order at the first instant gives way to any later one",
+      "rule": "columns_hold_what_postgresql_stores",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "0001-01-01T00:00:00Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderPlaced", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 12.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 2, "lifetime_value_amount": "49.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-15T11:40:00Z", "last_updated_utc": "2026-03-15T11:40:00.25Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "total_amount": "12.0000", "total_currency": "USD", "placed_utc": "2026-03-15T11:40:00Z" },
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "0001-01-01T00:00:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A total beyond what an order's record holds fails and opens nothing",
+      "rule": "an_amount_beyond_the_column_fails",
+      "when": { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 100000000000000, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+      "then": {
+        "fails": true,
+        "checkpoint": null
+      }
+    },
+    {
+      "name": "A total that rounds beyond the column fails",
+      "rule": "an_amount_beyond_the_column_fails",
+      "when": { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 99999999999999.99995, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } },
+      "then": {
+        "fails": true,
+        "checkpoint": null
+      }
+    },
+    {
+      "name": "A total beyond the column fails for a customer with a summary, and adds nothing",
+      "rule": "an_amount_beyond_the_column_fails",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderPlaced", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 100000000000000, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } },
+      "then": {
+        "fails": true,
+        "checkpoint": 1,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "37.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-14T09:15:00Z", "last_updated_utc": "2026-03-14T09:15:00.5Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A placement at a schema version nobody wrote fails",
+      "rule": "an_unreadable_event_fails",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderPlaced", "version": 9, "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "1d9e6b3a-7c24-4f58-8e01-b5a4c3d2f6e7", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 12.00, "currency": { "code": "USD" } }, "placed_utc": "2026-03-15T11:40:00Z" } },
+      "then": {
+        "fails": true,
+        "checkpoint": 1,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "37.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-14T09:15:00Z", "last_updated_utc": "2026-03-14T09:15:00.5Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "An order drafted passes the summary by",
+      "rule": "other_events_pass_by",
+      "given": [
+        { "position": 1, "event": "OrderPlaced", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "total": { "amount": 37.50, "currency": { "code": "USD" } }, "placed_utc": "2026-03-14T09:15:00Z" } }
+      ],
+      "when": { "position": 2, "event": "OrderDrafted", "occurred_utc": "2026-03-15T11:40:00.25Z", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.customer_summary": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_count": 1, "lifetime_value_amount": "37.5000", "lifetime_value_currency": "USD", "last_order_utc": "2026-03-14T09:15:00Z", "last_updated_utc": "2026-03-14T09:15:00.5Z" }
+          ],
+          "read_models.customer_summary_orders": [
+            { "tenant_id": "00000000-0000-0000-0000-000000000001", "customer_id": "a1d4f7c2-93e5-4b0a-8c7d-2e6f1b9a3c55", "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "total_amount": "37.5000", "total_currency": "USD", "placed_utc": "2026-03-14T09:15:00Z" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "An event before any placement leaves no checkpoint",
+      "rule": "other_events_pass_by",
+      "when": { "position": 1, "event": "InventoryCreated", "occurred_utc": "2026-03-14T09:15:00.5Z", "data": { "inventory_id": "4e1c9b72-3a5d-4f80-9c6e-2b7d8a1f5e34", "sku": "SKU-1001", "created_utc": "2026-03-10T08:00:00Z" } },
+      "then": {
+        "checkpoint": null
+      }
+    }
+  ]
+}

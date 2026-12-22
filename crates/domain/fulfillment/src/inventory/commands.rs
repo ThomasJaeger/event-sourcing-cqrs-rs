@@ -4,8 +4,8 @@
 //! Unknown fields are refused: a request that carries a field the command does not have was
 //! written against a different contract, and guessing at its meaning is worse than saying so.
 
-use kernel::codec::decode_command;
-use kernel::{CodecError, Command};
+use kernel::codec::{decode_command, encode_command, hyphenated};
+use kernel::{CodecError, Command, CommandBody};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -21,6 +21,7 @@ pub enum InventoryCommand {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateInventory {
+    #[serde(deserialize_with = "hyphenated")]
     pub inventory_id: Uuid,
     pub sku: String,
 }
@@ -28,6 +29,7 @@ pub struct CreateInventory {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdjustInventory {
+    #[serde(deserialize_with = "hyphenated")]
     pub inventory_id: Uuid,
     pub quantity_delta: i32,
     pub reason: String,
@@ -38,8 +40,11 @@ pub struct AdjustInventory {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReserveInventory {
+    #[serde(deserialize_with = "hyphenated")]
     pub inventory_id: Uuid,
+    #[serde(deserialize_with = "hyphenated")]
     pub order_id: Uuid,
+    #[serde(deserialize_with = "hyphenated")]
     pub line_id: Uuid,
     pub quantity: i32,
 }
@@ -50,12 +55,16 @@ pub struct ReserveInventory {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReleaseInventory {
+    #[serde(deserialize_with = "hyphenated")]
     pub inventory_id: Uuid,
+    #[serde(deserialize_with = "hyphenated")]
     pub line_id: Uuid,
     pub reason: String,
 }
 
 impl Command for InventoryCommand {
+    const TYPE_NAMESPACE: &'static str = "EventSourcingCqrs.Application.Commands.Fulfillment";
+
     const COMMAND_TYPES: &'static [&'static str] = &[
         "CreateInventory",
         "AdjustInventory",
@@ -81,7 +90,7 @@ impl Command for InventoryCommand {
         }
     }
 
-    fn decode(command_type: &str, payload: &str) -> Result<Self, CodecError> {
+    fn decode(command_type: &str, payload: impl CommandBody) -> Result<Self, CodecError> {
         let command = match command_type {
             "CreateInventory" => Self::CreateInventory(decode_command(command_type, payload)?),
             "AdjustInventory" => Self::AdjustInventory(decode_command(command_type, payload)?),
@@ -94,5 +103,14 @@ impl Command for InventoryCommand {
             }
         };
         Ok(command)
+    }
+
+    fn encode(&self) -> Result<String, CodecError> {
+        match self {
+            Self::CreateInventory(command) => encode_command("CreateInventory", command),
+            Self::AdjustInventory(command) => encode_command("AdjustInventory", command),
+            Self::ReserveInventory(command) => encode_command("ReserveInventory", command),
+            Self::ReleaseInventory(command) => encode_command("ReleaseInventory", command),
+        }
     }
 }

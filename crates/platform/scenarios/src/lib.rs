@@ -14,13 +14,24 @@
 //! * every command the aggregate accepts succeeds in at least one scenario;
 //! * every event the aggregate records today is recorded by at least one scenario;
 //! * every recorded event survives its own encoding and applies back onto the state that decided
-//!   it.
+//!   it, and every command survives its own.
+//!
+//! [`verify_process_manager`] does the same for a process manager: it builds the world a scenario
+//! describes, delivers one event or timeout, and compares every effect of the reaction, in order
+//! (ADR 0006).
+//!
+//! [`verify_read_model`] does the same for a read model: it delivers stored events at their
+//! positions to an empty store and compares the checkpoint and every row a reader then finds
+//! (ADR 0007). It runs against any `ProjectionStore`, in memory or in PostgreSQL.
 //!
 //! The file is language-neutral on purpose. Commands and events are addressed by wire name and
 //! carry wire-format JSON, so another implementation of the same model can run the same file.
 
+mod checks;
 mod model;
+mod read_model;
 mod report;
+mod workflow;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -28,7 +39,9 @@ use std::path::Path;
 use kernel::{Aggregate, CodecError, Command, DecisionContext, DomainError, EventCodec};
 
 use model::{ExpectedEvent, ExpectedRejection, Scenario, Specification, Then};
+pub use read_model::{ReadModelSummary, verify_read_model};
 pub use report::{Report, Summary};
+pub use workflow::{WorkflowSummary, verify_process_manager};
 
 /// Loads the specification at `path` and runs every scenario against `A`.
 ///
@@ -191,6 +204,7 @@ fn run_scenario<A: Aggregate>(
             command.command_type()
         ));
     }
+    command_round_trip::<A>(&command)?;
     let context = DecisionContext {
         now: scenario.when.now.unwrap_or(specification.defaults.now),
         source: scenario
@@ -309,6 +323,28 @@ fn compare_stored_forms<A: Aggregate>(
     Ok(())
 }
 
+// A command has a stored form too: C# keeps commands in its delay queue, and a process manager's
+// sends are compared as the text they encode to. It must read back as the same command.
+fn command_round_trip<A: Aggregate>(command: &A::Command) -> Result<(), String> {
+    let encoded = command
+        .encode()
+        .map_err(|error| format!("when: {}", describe(&error)))?;
+    let back = A::Command::decode(command.command_type(), encoded.as_str()).map_err(|error| {
+        format!(
+            "when: {} does not decode from its own encoding: {}",
+            command.command_type(),
+            describe(&error)
+        )
+    })?;
+    if back != *command {
+        return Err(format!(
+            "when: {} changes in a round trip: {command:?} became {back:?}",
+            command.command_type()
+        ));
+    }
+    Ok(())
+}
+
 // Every recorded event must come back from its own encoding unchanged, under the storage name
 // and version it claims. A variant wired to the wrong name or version fails here, before any
 // adapter writes it.
@@ -357,7 +393,7 @@ fn compare_rejection<E: DomainError>(
     }
 }
 
-fn describe(error: &dyn std::error::Error) -> String {
+pub(crate) fn describe(error: &dyn std::error::Error) -> String {
     let mut text = error.to_string();
     let mut source = error.source();
     while let Some(cause) = source {

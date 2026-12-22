@@ -4,7 +4,7 @@ use std::fmt;
 
 use uuid::Uuid;
 
-use crate::codec::{CodecError, EventCodec};
+use crate::codec::{CodecError, CommandBody, EventCodec};
 use crate::ids::StreamPrefix;
 use crate::time::Timestamp;
 
@@ -17,10 +17,15 @@ pub trait DomainError: std::error::Error + Send + Sync + 'static {
 
 /// A request to change one aggregate. Commands are named in the imperative and carry business
 /// intent, never a bag of fields to overwrite.
-pub trait Command: Sized + Send + Sync {
+pub trait Command: Sized + Send + Sync + PartialEq + fmt::Debug {
     /// Every wire name [`Command::decode`] accepts, one per command. A specification run checks
     /// that each has at least one scenario where it succeeds.
     const COMMAND_TYPES: &'static [&'static str];
+
+    /// The namespace of the C# command records these commands mirror, such as
+    /// `EventSourcingCqrs.Application.Commands.Sales`. With the wire name it makes the .NET type
+    /// name a keyed command's fingerprint hashes (ADR 0008).
+    const TYPE_NAMESPACE: &'static str;
 
     /// The command's wire name, such as `PlaceOrder`.
     fn command_type(&self) -> &'static str;
@@ -29,7 +34,12 @@ pub trait Command: Sized + Send + Sync {
     fn aggregate_id(&self) -> Uuid;
 
     /// Reads a command body by wire name. Hosts dispatch by name through this; so do scenarios.
-    fn decode(command_type: &str, payload: &str) -> Result<Self, CodecError>;
+    /// The body is the stored form's text or a host's request form of it (ADR 0010).
+    fn decode(command_type: &str, payload: impl CommandBody) -> Result<Self, CodecError>;
+
+    /// The command's stored form: the snake_case JSON C# writes when it keeps a command, as its
+    /// delay queue does. [`Command::decode`] reads it back under [`Command::command_type`].
+    fn encode(&self) -> Result<String, CodecError>;
 }
 
 /// What a decision may know about the moment it runs, beyond the command and the state.

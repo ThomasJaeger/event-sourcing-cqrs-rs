@@ -1,0 +1,25 @@
+[package]
+name = "order-throughput"
+description = "The order throughput meter: each tenant's order events counted per second over the last five minutes, kept by a projection over every event an order records."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kernel.workspace = true
+projection.workspace = true
+projection-postgres.workspace = true
+sales.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+postgres-testing.workspace = true
+scenarios.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

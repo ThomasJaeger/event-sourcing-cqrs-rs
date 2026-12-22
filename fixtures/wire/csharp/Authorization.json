@@ -1,0 +1,206 @@
+{
+  "permissions": [
+    "PlaceOrder",
+    "DraftOrder",
+    "ViewOrder",
+    "CancelOrder",
+    "ManageOrderLines",
+    "ShipOrder",
+    "ViewCustomer",
+    "ViewInventory",
+    "ViewShipment",
+    "ProcessReturn",
+    "ReserveInventory",
+    "ReleaseInventory",
+    "CreateInventory",
+    "AdjustInventory",
+    "AuthorizePayment",
+    "CapturePayment",
+    "RefundPayment",
+    "VoidPayment",
+    "ScheduleShipment",
+    "DispatchShipment",
+    "DeliverShipment",
+    "MarkOrderCompleted",
+    "ViewOrderThroughput",
+    "AccessAdminConsole",
+    "RebuildProjection"
+  ],
+  "roles": [
+    {
+      "role": "Customer",
+      "permissions": [
+        "PlaceOrder",
+        "DraftOrder",
+        "ViewOrder",
+        "CancelOrder",
+        "ManageOrderLines"
+      ]
+    },
+    {
+      "role": "Support",
+      "permissions": [
+        "ViewOrder",
+        "ViewCustomer",
+        "ViewInventory",
+        "ViewShipment",
+        "ProcessReturn"
+      ]
+    },
+    {
+      "role": "Admin",
+      "permissions": [
+        "PlaceOrder",
+        "DraftOrder",
+        "ViewOrder",
+        "CancelOrder",
+        "ManageOrderLines",
+        "ShipOrder",
+        "ViewCustomer",
+        "ViewInventory",
+        "ViewShipment",
+        "ProcessReturn",
+        "ReserveInventory",
+        "ReleaseInventory",
+        "CreateInventory",
+        "AdjustInventory",
+        "AuthorizePayment",
+        "CapturePayment",
+        "RefundPayment",
+        "VoidPayment",
+        "ScheduleShipment",
+        "DispatchShipment",
+        "DeliverShipment",
+        "MarkOrderCompleted",
+        "ViewOrderThroughput",
+        "AccessAdminConsole",
+        "RebuildProjection"
+      ]
+    },
+    {
+      "role": "System",
+      "permissions": [
+        "CancelOrder",
+        "ReserveInventory",
+        "ReleaseInventory",
+        "AdjustInventory",
+        "AuthorizePayment",
+        "VoidPayment",
+        "ScheduleShipment",
+        "MarkOrderCompleted"
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "type": "AddOrderLine",
+      "permission": "ManageOrderLines"
+    },
+    {
+      "type": "AdjustInventory",
+      "permission": "AdjustInventory"
+    },
+    {
+      "type": "AuthorizePayment",
+      "permission": "AuthorizePayment"
+    },
+    {
+      "type": "CancelOrder",
+      "permission": "CancelOrder"
+    },
+    {
+      "type": "CapturePayment",
+      "permission": "CapturePayment"
+    },
+    {
+      "type": "CreateInventory",
+      "permission": "CreateInventory"
+    },
+    {
+      "type": "DeliverShipment",
+      "permission": "DeliverShipment"
+    },
+    {
+      "type": "DispatchShipment",
+      "permission": "DispatchShipment"
+    },
+    {
+      "type": "DraftOrder",
+      "permission": "DraftOrder"
+    },
+    {
+      "type": "MarkOrderCompleted",
+      "permission": "MarkOrderCompleted"
+    },
+    {
+      "type": "PlaceOrder",
+      "permission": "PlaceOrder"
+    },
+    {
+      "type": "RefundPayment",
+      "permission": "RefundPayment"
+    },
+    {
+      "type": "ReleaseInventory",
+      "permission": "ReleaseInventory"
+    },
+    {
+      "type": "RemoveOrderLine",
+      "permission": "ManageOrderLines"
+    },
+    {
+      "type": "ReserveInventory",
+      "permission": "ReserveInventory"
+    },
+    {
+      "type": "ReturnShipment",
+      "permission": "ProcessReturn"
+    },
+    {
+      "type": "ScheduleShipment",
+      "permission": "ScheduleShipment"
+    },
+    {
+      "type": "SetOrderShippingAddress",
+      "permission": "ManageOrderLines"
+    },
+    {
+      "type": "ShipOrder",
+      "permission": "ShipOrder"
+    },
+    {
+      "type": "VoidPayment",
+      "permission": "VoidPayment"
+    }
+  ],
+  "queries": [
+    {
+      "type": "GetAllInventoryDashboard",
+      "permission": "ViewInventory"
+    },
+    {
+      "type": "GetCustomerSummary",
+      "permission": "ViewCustomer"
+    },
+    {
+      "type": "GetInventoryDashboardBySku",
+      "permission": "ViewInventory"
+    },
+    {
+      "type": "GetOrderDetail",
+      "permission": "ViewOrder"
+    },
+    {
+      "type": "GetOrderHistory",
+      "permission": "ViewOrder"
+    },
+    {
+      "type": "GetOrderThroughput",
+      "permission": "ViewOrderThroughput"
+    },
+    {
+      "type": "ListOrders",
+      "permission": "ViewOrder"
+    }
+  ]
+}

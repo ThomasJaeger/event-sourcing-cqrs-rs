@@ -9,9 +9,12 @@ using EventSourcingCqrs.Domain.Sales.Events;
 using EventSourcingCqrs.Domain.SharedKernel;
 using EventSourcingCqrs.Infrastructure.Versioning;
 
-// Replays every specs/**/*.scenarios.json against the C# aggregates. Each command calls the
-// aggregate method its C# handler calls once the stream is loaded. No handler, container or store
-// runs, so the one rule C# keeps in its event store is classified apart instead of failing.
+// Replays every specs/**/*.scenarios.json against C#. An aggregate's command calls the aggregate
+// method its C# handler calls once the stream is loaded. No handler, container or store runs, so the
+// one rule C# keeps in its event store is classified apart instead of failing. A workflow file runs
+// through the C# process-manager handlers instead (WorkflowReplay.cs), a read-model file through the
+// C# projection and its PostgreSQL store (ReadModelReplay.cs), which starts a container, and a report
+// file through the reads C#'s Workers --status makes (StatusReplay.cs), in the same container.
 if (args.Length != 1)
 {
     Console.Error.WriteLine("usage: dotnet run -- <path-to-specs-dir>");
@@ -61,14 +64,35 @@ var storeEnforcedCodes = new Dictionary<string, string>(StringComparer.Ordinal)
     ["AuthorizePayment"] = "already_authorized",
 };
 
+var workflows = new WorkflowReplay(options, Decode, registry.NameFor);
+await using var readModels = new ReadModelReplay(options, upcasters);
+var reports = new StatusReplay(readModels.DatabaseAsync);
 var verdicts = new List<Verdict>();
 foreach (var file in files)
 {
     var relativePath = Path.GetRelativePath(specsDirectory, file);
     using var document = JsonDocument.Parse(File.ReadAllBytes(file));
     var specification = document.RootElement;
-    var aggregate = specification.GetProperty("aggregate").GetString();
     var defaults = specification.GetProperty("defaults");
+    if (specification.TryGetProperty("process_manager", out var processManager))
+    {
+        foreach (var scenario in specification.GetProperty("scenarios").EnumerateArray())
+            verdicts.Add(workflows.Replay(relativePath, processManager.GetString()!, defaults, scenario));
+        continue;
+    }
+    if (specification.TryGetProperty("read_model", out var readModel))
+    {
+        foreach (var scenario in specification.GetProperty("scenarios").EnumerateArray())
+            verdicts.Add(await readModels.ReplayAsync(relativePath, readModel.GetString()!, defaults, scenario));
+        continue;
+    }
+    if (specification.TryGetProperty("report", out var report))
+    {
+        foreach (var scenario in specification.GetProperty("scenarios").EnumerateArray())
+            verdicts.Add(await reports.ReplayAsync(relativePath, report.GetString()!, defaults, scenario));
+        continue;
+    }
+    var aggregate = specification.GetProperty("aggregate").GetString();
     foreach (var scenario in specification.GetProperty("scenarios").EnumerateArray())
     {
         verdicts.Add(Replay(relativePath, aggregate, defaults, scenario));
@@ -92,7 +116,7 @@ foreach (var verdict in verdicts.Where(verdict => verdict.Classification == Clas
     Console.WriteLine();
 }
 
-Console.WriteLine($"{"file",-40} {"run",5} {"matched",8} {"explained",10} {"unexplained",12}");
+Console.WriteLine($"{"file",-52} {"run",5} {"matched",8} {"explained",10} {"unexplained",12}");
 foreach (var file in files.Select(file => Path.GetRelativePath(specsDirectory, file)))
 {
     PrintSummary(file, [.. verdicts.Where(verdict => verdict.File == file)]);
@@ -321,7 +345,7 @@ static string DescribeEvents(IEnumerable<(string Type, JsonElement Data)> events
 
 void PrintSummary(string label, IReadOnlyCollection<Verdict> rows)
 {
-    Console.WriteLine($"{label,-40} {rows.Count,5} {Count(Classification.Matched),8} "
+    Console.WriteLine($"{label,-52} {rows.Count,5} {Count(Classification.Matched),8} "
         + $"{Count(Classification.Explained),10} {Count(Classification.Unexplained),12}");
 
     int Count(Classification classification) => rows.Count(row => row.Classification == classification);

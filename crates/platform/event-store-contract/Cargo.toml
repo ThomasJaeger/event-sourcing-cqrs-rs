@@ -1,6 +1,6 @@
 [package]
 name = "event-store-contract"
-description = "The promises every EventStore adapter keeps, as cases each adapter's tests run against a fresh store."
+description = "The promises every adapter's EventStore, IdempotencyStore, WorkflowLock and DelayQueue keep, as cases each adapter's tests run against a fresh one."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,0 +1,47 @@
+[package]
+name = "workers"
+description = "The Workers host: migrates the shared database, catches the read models up, then delivers stored events and runs the delay queue until it is told to stop. With --status it reports what those lanes have left to do."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+access.workspace = true
+application.workspace = true
+commerce.workspace = true
+event-store-dynamodb.workspace = true
+event-store-kurrent.workspace = true
+event-store-postgres.workspace = true
+event-store-sqlserver.workspace = true
+hosting.workspace = true
+kernel.workspace = true
+projection.workspace = true
+projection-postgres.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+dynamodb-testing.workspace = true
+fulfillment.workspace = true
+kurrent-testing.workspace = true
+order-fulfillment.workspace = true
+order-list.workspace = true
+postgres-testing.workspace = true
+process-testing.workspace = true
+process-manager.workspace = true
+sales.workspace = true
+shared-kernel.workspace = true
+sqlserver-testing.workspace = true
+testcontainers-modules.workspace = true
+tiberius.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

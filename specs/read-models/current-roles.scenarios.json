@@ -1,0 +1,267 @@
+{
+  "read_model": "current-roles",
+  "defaults": { "occurred_utc": "2026-03-14T10:00:00Z" },
+  "rules": [
+    { "id": "assigning_a_role_records_it", "rule": "RoleAssigned records that the user holds the role, by the role's name. Nobody is told: the roles serve authorization, not a page. Rows sort by user, then by the role name's bytes." },
+    { "id": "a_user_holds_each_role_once", "rule": "A role assigned again to a user who holds it leaves the one row." },
+    { "id": "revoking_a_role_removes_only_that_role", "rule": "RoleRevoked removes the row for that user and that role, and no other row." },
+    { "id": "revoking_a_role_not_held_changes_nothing", "rule": "Revoking a role the user does not hold changes no row, and the checkpoint still moves to it." },
+    { "id": "roles_belong_to_the_user_not_the_tenant", "rule": "The roles carry no tenant. An assignment under any tenant gives the user the role, and a revocation under any tenant takes it away." },
+    { "id": "the_checkpoint_skips_what_it_has_seen", "rule": "An event at or below the checkpoint changes nothing." },
+    { "id": "other_events_pass_by", "rule": "An event the read model does not read changes nothing and leaves the checkpoint where it was." }
+  ],
+  "scenarios": [
+    {
+      "name": "Assigning a role records it by name",
+      "rule": "assigning_a_role_records_it",
+      "when": { "position": 1, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.current_user_roles": [
+            { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": "Admin" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Every role is stored under its name",
+      "rule": "assigning_a_role_records_it",
+      "given": [
+        { "position": 1, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 0 } },
+        { "position": 2, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 1 } },
+        { "position": 3, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } }
+      ],
+      "when": { "position": 4, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 3 } },
+      "then": {
+        "checkpoint": 4,
+        "rows": {
+          "read_models.current_user_roles": [
+            { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": "Admin" },
+            { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": "Customer" },
+            { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": "Support" },
+            { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": "System" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Two users' roles are rows of their own in user order",
+      "rule": "assigning_a_role_records_it",
+      "given": [
+        { "position": 1, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } }
+      ],
+      "when": { "position": 2, "event": "RoleAssigned", "data": { "user_id": "2b8e6c14-9a7f-4d3e-8c5b-1f9a4e7d2c60", "role": 0 } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.current_user_roles": [
+            { "user_id": "2b8e6c14-9a7f-4d3e-8c5b-1f9a4e7d2c60", "role": "Customer" },
+            { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": "Admin" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A role assigned again is still one row",
+      "rule": "a_user_holds_each_role_once",
+      "given": [
+        { "position": 1, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 1 } }
+      ],
+      "when": { "position": 2, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 1 } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.current_user_roles": [
+            { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": "Support" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Revoking a user's only role leaves no row",
+      "rule": "revoking_a_role_removes_only_that_role",
+      "given": [
+        { "position": 1, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } }
+      ],
+      "when": { "position": 2, "event": "RoleRevoked", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } },
+      "then": {
+        "checkpoint": 2,
+        "rows": { "read_models.current_user_roles": [] }
+      }
+    },
+    {
+      "name": "Revoking one role keeps the user's other roles",
+      "rule": "revoking_a_role_removes_only_that_role",
+      "given": [
+        { "position": 1, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } },
+        { "position": 2, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 1 } }
+      ],
+      "when": { "position": 3, "event": "RoleRevoked", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } },
+      "then": {
+        "checkpoint": 3,
+        "rows": {
+          "read_models.current_user_roles": [
+            { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": "Support" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Revoking a user's role keeps another user's same role",
+      "rule": "revoking_a_role_removes_only_that_role",
+      "given": [
+        { "position": 1, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } },
+        { "position": 2, "event": "RoleAssigned", "data": { "user_id": "2b8e6c14-9a7f-4d3e-8c5b-1f9a4e7d2c60", "role": 2 } }
+      ],
+      "when": { "position": 3, "event": "RoleRevoked", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } },
+      "then": {
+        "checkpoint": 3,
+        "rows": {
+          "read_models.current_user_roles": [
+            { "user_id": "2b8e6c14-9a7f-4d3e-8c5b-1f9a4e7d2c60", "role": "Admin" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Revoking a role the user does not hold changes nothing",
+      "rule": "revoking_a_role_not_held_changes_nothing",
+      "given": [
+        { "position": 1, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } }
+      ],
+      "when": { "position": 2, "event": "RoleRevoked", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 1 } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.current_user_roles": [
+            { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": "Admin" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Revoking a role from a user with none moves only the checkpoint",
+      "rule": "revoking_a_role_not_held_changes_nothing",
+      "when": { "position": 1, "event": "RoleRevoked", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 0 } },
+      "then": {
+        "checkpoint": 1,
+        "rows": { "read_models.current_user_roles": [] }
+      }
+    },
+    {
+      "name": "An assignment under another tenant gives the user the role",
+      "rule": "roles_belong_to_the_user_not_the_tenant",
+      "given": [
+        { "position": 1, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } }
+      ],
+      "when": { "position": 2, "event": "RoleAssigned", "tenant": "3c9e5a71-0d2f-4b86-9e13-a7c4f2d8b650", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 1 } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.current_user_roles": [
+            { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": "Admin" },
+            { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": "Support" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "The same role assigned under another tenant is still one row",
+      "rule": "roles_belong_to_the_user_not_the_tenant",
+      "given": [
+        { "position": 1, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } }
+      ],
+      "when": { "position": 2, "event": "RoleAssigned", "tenant": "3c9e5a71-0d2f-4b86-9e13-a7c4f2d8b650", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } },
+      "then": {
+        "checkpoint": 2,
+        "rows": {
+          "read_models.current_user_roles": [
+            { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": "Admin" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A revocation under another tenant takes the role away",
+      "rule": "roles_belong_to_the_user_not_the_tenant",
+      "given": [
+        { "position": 1, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } }
+      ],
+      "when": { "position": 2, "event": "RoleRevoked", "tenant": "3c9e5a71-0d2f-4b86-9e13-a7c4f2d8b650", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } },
+      "then": {
+        "checkpoint": 2,
+        "rows": { "read_models.current_user_roles": [] }
+      }
+    },
+    {
+      "name": "An assignment delivered again changes nothing",
+      "rule": "the_checkpoint_skips_what_it_has_seen",
+      "given": [
+        { "position": 1, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } },
+        { "position": 2, "event": "RoleRevoked", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } }
+      ],
+      "when": { "position": 1, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } },
+      "then": {
+        "checkpoint": 2,
+        "rows": { "read_models.current_user_roles": [] }
+      }
+    },
+    {
+      "name": "A revocation delivered again changes nothing",
+      "rule": "the_checkpoint_skips_what_it_has_seen",
+      "given": [
+        { "position": 1, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } },
+        { "position": 2, "event": "RoleRevoked", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } },
+        { "position": 3, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } }
+      ],
+      "when": { "position": 2, "event": "RoleRevoked", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } },
+      "then": {
+        "checkpoint": 3,
+        "rows": {
+          "read_models.current_user_roles": [
+            { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": "Admin" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "A new event at the checkpoint's position changes nothing",
+      "rule": "the_checkpoint_skips_what_it_has_seen",
+      "given": [
+        { "position": 5, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } }
+      ],
+      "when": { "position": 5, "event": "RoleAssigned", "data": { "user_id": "2b8e6c14-9a7f-4d3e-8c5b-1f9a4e7d2c60", "role": 1 } },
+      "then": {
+        "checkpoint": 5,
+        "rows": {
+          "read_models.current_user_roles": [
+            { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": "Admin" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "An order event passes the roles by",
+      "rule": "other_events_pass_by",
+      "given": [
+        { "position": 1, "event": "RoleAssigned", "data": { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": 2 } }
+      ],
+      "when": { "position": 2, "event": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+      "then": {
+        "checkpoint": 1,
+        "rows": {
+          "read_models.current_user_roles": [
+            { "user_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "role": "Admin" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "An event before any assignment leaves no checkpoint",
+      "rule": "other_events_pass_by",
+      "when": { "position": 1, "event": "OrderDrafted", "data": { "order_id": "6f2b1c1e-4b8a-4d6e-9a51-0c3f7d2e8a10", "customer_id": "7d3f2a91-5c4e-4b8a-9e1f-6a2c8d4b7e15", "drafted_utc": "2026-03-14T09:00:00Z", "channel": "Api" } },
+      "then": { "checkpoint": null }
+    }
+  ]
+}

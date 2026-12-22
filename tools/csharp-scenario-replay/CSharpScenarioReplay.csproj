@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Replays the specifications under specs/ against the C# aggregates and reports where the C#
-       behavior and the specifications disagree. Most of those files were written by reading the
-       C# code, so this run is the check that they describe what C# does. CSharpReferenceRoot
-       points at a checkout of the C# repository; the default assumes the two repositories sit
-       side by side. -->
+  <!-- Replays the specifications under specs/ against the C# aggregates, process managers and
+       projections and reports where the C# behavior and the specifications disagree. Most of
+       those files were written by reading the C# code, so this run is the check that they
+       describe what C# does. CSharpReferenceRoot points at a checkout of the C# repository; the
+       default assumes the two repositories sit side by side. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
@@ -17,6 +17,17 @@
   <ItemGroup>
     <ProjectReference Include="$(CSharpReferenceRoot)/src/Domain/Domain.csproj" />
     <ProjectReference Include="$(CSharpReferenceRoot)/src/Infrastructure/Versioning/Versioning.csproj" />
+    <ProjectReference Include="$(CSharpReferenceRoot)/src/Application/Application.csproj" />
+    <ProjectReference Include="$(CSharpReferenceRoot)/src/ProcessManagers/ProcessManagers.csproj" />
+    <ProjectReference Include="$(CSharpReferenceRoot)/src/Infrastructure/EventStore.InMemory/EventStore.InMemory.csproj" />
+    <ProjectReference Include="$(CSharpReferenceRoot)/src/Infrastructure/EventStore.Postgres/EventStore.Postgres.csproj" />
+    <ProjectReference Include="$(CSharpReferenceRoot)/src/Infrastructure/ReadModels.Postgres/ReadModels.Postgres.csproj" />
+  </ItemGroup>
+
+  <!-- The read-model replay runs the C# stores against PostgreSQL 16 in a container, with the
+       version of Testcontainers the C# repository's tests pin. -->
+  <ItemGroup>
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.14.0" />
   </ItemGroup>
 
 </Project>

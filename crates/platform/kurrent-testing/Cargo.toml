@@ -1,0 +1,17 @@
+[package]
+name = "kurrent-testing"
+description = "A KurrentDB node in a container, alone or beside a migrated PostgreSQL 16, the two databases a host on KurrentDB runs on, for the tests of crates that use them. Only ever a dev-dependency."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+postgres-testing.workspace = true
+testcontainers-modules.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

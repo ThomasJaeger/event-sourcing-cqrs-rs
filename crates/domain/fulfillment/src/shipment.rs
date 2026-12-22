@@ -53,6 +53,8 @@ pub struct Shipment {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ScheduledShipment {
     id: Uuid,
+    /// The order the shipment carries, which the order lock is taken for (ADR 0008).
+    order_id: Uuid,
     status: ShipmentStatus,
 }
 
@@ -90,6 +92,7 @@ impl Aggregate for Shipment {
                 ShipmentEvent::ShipmentScheduled(scheduled) => {
                     self.scheduled = Some(ScheduledShipment {
                         id: scheduled.shipment_id,
+                        order_id: scheduled.order_id,
                         status: ShipmentStatus::Scheduled,
                     });
                     Ok(())
@@ -104,6 +107,17 @@ impl Aggregate for Shipment {
 }
 
 impl Shipment {
+    /// Where the shipment is, or `None` before it is scheduled. The order cancellation rule reads
+    /// it, as C#'s guard reads `Shipment.Status`.
+    pub fn status(&self) -> Option<ShipmentStatus> {
+        self.scheduled.as_ref().map(|shipment| shipment.status)
+    }
+
+    /// The order the shipment carries, or `None` before it is scheduled.
+    pub fn order_id(&self) -> Option<Uuid> {
+        self.scheduled.as_ref().map(|shipment| shipment.order_id)
+    }
+
     // The C# reference leaves a second schedule of the same id to the event store's concurrency
     // check. Here it is a rule of its own, checked before anything about the request.
     fn schedule(

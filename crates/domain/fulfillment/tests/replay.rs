@@ -17,7 +17,7 @@ use fulfillment::{
     AdjustInventory, Inventory, InventoryAdjusted, InventoryCommand, InventoryCreated,
     InventoryEvent, InventoryReleased, InventoryReserved, ReleaseInventory, ReserveInventory,
     ReturnShipment, Shipment, ShipmentCommand, ShipmentDelivered, ShipmentDispatched,
-    ShipmentEvent, ShipmentLine, ShipmentScheduled,
+    ShipmentEvent, ShipmentLine, ShipmentScheduled, ShipmentStatus,
 };
 use kernel::{Aggregate, DecisionContext, DomainError, Timestamp, UnexpectedEvent};
 use shared_kernel::Address;
@@ -219,4 +219,23 @@ fn a_delivery_recorded_without_a_dispatch_still_replays() {
         reason: "Arrived damaged".to_owned(),
     });
     assert!(shipment.decide(&return_it, &context()).is_ok());
+}
+
+#[test]
+fn a_shipment_tells_the_rules_above_it_where_it_is_and_which_order_it_carries() {
+    let unscheduled = replay::<Shipment>(&[]).unwrap();
+    assert_eq!((unscheduled.status(), unscheduled.order_id()), (None, None));
+
+    for (history, status) in [
+        (vec![scheduled()], ShipmentStatus::Scheduled),
+        (vec![scheduled(), dispatched()], ShipmentStatus::Dispatched),
+        (
+            vec![scheduled(), dispatched(), delivered()],
+            ShipmentStatus::Delivered,
+        ),
+    ] {
+        let shipment = replay::<Shipment>(&history).unwrap();
+        assert_eq!(shipment.status(), Some(status));
+        assert_eq!(shipment.order_id(), Some(ORDER));
+    }
 }

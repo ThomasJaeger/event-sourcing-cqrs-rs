@@ -12,12 +12,12 @@ internal static class WireJson
 
     // Relaxed escaping keeps non-ASCII text readable in the report. Control characters such as NUL
     // are still escaped, so they stay visible.
-    private static readonly JsonSerializerOptions Display =
+    public static readonly JsonSerializerOptions DisplayOptions =
         new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    public static string Show(JsonElement value) => JsonSerializer.Serialize(value, Display);
+    public static string Show(JsonElement value) => JsonSerializer.Serialize(value, DisplayOptions);
 
-    public static string Quote(string text) => JsonSerializer.Serialize(text, Display);
+    public static string Quote(string text) => JsonSerializer.Serialize(text, DisplayOptions);
 
     // The first difference as a path and both values, or null when the two agree.
     public static string? Difference(JsonElement expected, JsonElement actual, string path)

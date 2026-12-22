@@ -1,0 +1,24 @@
+[package]
+name = "order-id-to-payment-id"
+description = "The order-to-payment lookup: which Payment aggregate an order's payment is, per tenant, kept by a projection over PaymentAuthorized for the return workflow."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+billing.workspace = true
+kernel.workspace = true
+projection.workspace = true
+projection-postgres.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+postgres-testing.workspace = true
+scenarios.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

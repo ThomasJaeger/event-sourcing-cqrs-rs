@@ -4,8 +4,8 @@
 //! Unknown fields are refused: a request that carries a field the command does not have was
 //! written against a different contract, and guessing at its meaning is worse than saying so.
 
-use kernel::codec::decode_command;
-use kernel::{CodecError, Command};
+use kernel::codec::{decode_command, encode_command, hyphenated};
+use kernel::{CodecError, Command, CommandBody};
 use serde::{Deserialize, Serialize};
 use shared_kernel::Money;
 use uuid::Uuid;
@@ -23,7 +23,9 @@ pub enum PaymentCommand {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuthorizePayment {
+    #[serde(deserialize_with = "hyphenated")]
     pub payment_id: Uuid,
+    #[serde(deserialize_with = "hyphenated")]
     pub order_id: Uuid,
     pub amount: Money,
     pub payment_method_reference: String,
@@ -33,6 +35,7 @@ pub struct AuthorizePayment {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CapturePayment {
+    #[serde(deserialize_with = "hyphenated")]
     pub payment_id: Uuid,
 }
 
@@ -40,6 +43,7 @@ pub struct CapturePayment {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RefundPayment {
+    #[serde(deserialize_with = "hyphenated")]
     pub payment_id: Uuid,
     pub reason: String,
 }
@@ -47,11 +51,14 @@ pub struct RefundPayment {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VoidPayment {
+    #[serde(deserialize_with = "hyphenated")]
     pub payment_id: Uuid,
     pub reason: String,
 }
 
 impl Command for PaymentCommand {
+    const TYPE_NAMESPACE: &'static str = "EventSourcingCqrs.Application.Commands.Billing";
+
     const COMMAND_TYPES: &'static [&'static str] = &[
         "AuthorizePayment",
         "CapturePayment",
@@ -77,7 +84,7 @@ impl Command for PaymentCommand {
         }
     }
 
-    fn decode(command_type: &str, payload: &str) -> Result<Self, CodecError> {
+    fn decode(command_type: &str, payload: impl CommandBody) -> Result<Self, CodecError> {
         let command = match command_type {
             "AuthorizePayment" => Self::AuthorizePayment(decode_command(command_type, payload)?),
             "CapturePayment" => Self::CapturePayment(decode_command(command_type, payload)?),
@@ -90,5 +97,14 @@ impl Command for PaymentCommand {
             }
         };
         Ok(command)
+    }
+
+    fn encode(&self) -> Result<String, CodecError> {
+        match self {
+            Self::AuthorizePayment(command) => encode_command("AuthorizePayment", command),
+            Self::CapturePayment(command) => encode_command("CapturePayment", command),
+            Self::RefundPayment(command) => encode_command("RefundPayment", command),
+            Self::VoidPayment(command) => encode_command("VoidPayment", command),
+        }
     }
 }

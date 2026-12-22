@@ -1,0 +1,30 @@
+[package]
+name = "event-store-dynamodb"
+description = "The DynamoDB EventStore adapter and the stream-woken dispatch that delivers its events, over the table the C# reference's adapter keeps."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aws-config.workspace = true
+aws-sdk-dynamodb.workspace = true
+aws-sdk-dynamodbstreams.workspace = true
+aws-smithy-http-client.workspace = true
+chrono.workspace = true
+kernel.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+csharp-peer.workspace = true
+dynamodb-testing.workspace = true
+event-store-contract.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

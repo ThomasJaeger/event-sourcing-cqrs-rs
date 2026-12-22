@@ -17,9 +17,9 @@ use serde_json::{Value, json};
 
 use lamp::{
     CANNOT_APPLY_WHAT_IT_DECIDES, CHANGES_A_FIELD_WHEN_ENCODING, DROPS_A_FIELD_WHEN_ENCODING,
-    LISTS_A_COMMAND_IT_CANNOT_READ, LISTS_AN_EVENT_IT_CANNOT_READ, Lamp,
-    READS_A_COMMAND_AS_ANOTHER, READS_AN_EVENT_AS_ANOTHER, RECORDS_AN_UNLISTED_EVENT,
-    RECORDS_THE_CHANNEL_IN_CAPITALS, SOUND,
+    ENCODES_A_COMMAND_IT_CANNOT_READ, LISTS_A_COMMAND_IT_CANNOT_READ,
+    LISTS_AN_EVENT_IT_CANNOT_READ, Lamp, READS_A_COMMAND_AS_ANOTHER, READS_AN_EVENT_AS_ANOTHER,
+    RECORDS_AN_UNLISTED_EVENT, RECORDS_THE_CHANNEL_IN_CAPITALS, SOUND,
 };
 
 const LAMP_ID: &str = "7d1c3b0e-5a2f-4c8e-9b61-2f0e4d8a1c37";
@@ -651,6 +651,20 @@ fn an_event_equal_to_the_specification_but_stored_differently_is_reported() {
 }
 
 #[test]
+fn a_command_that_does_not_come_back_from_its_own_encoding_is_reported() {
+    let problems =
+        problems::<Lamp<ENCODES_A_COMMAND_IT_CANNOT_READ>>("unreadable-command", &specification());
+
+    assert_reported(
+        &problems,
+        &format!(
+            "scenario '{INSTALL}': when: InstallLamp does not decode from its own encoding: \
+             command 'InstallLamp' does not match its shape: missing field `watts`"
+        ),
+    );
+}
+
+#[test]
 fn a_decided_event_the_state_cannot_apply_is_reported() {
     let problems = problems::<Lamp<CANNOT_APPLY_WHAT_IT_DECIDES>>("unappliable", &specification());
 
@@ -665,10 +679,10 @@ fn a_decided_event_the_state_cannot_apply_is_reported() {
 
 /// A lamp, small enough to read at a glance, with one defect switched in by its const parameter.
 mod lamp {
-    use kernel::codec::{decode_command, decode_payload, encode_payload};
+    use kernel::codec::{decode_command, decode_payload, encode_command, encode_payload};
     use kernel::{
-        Aggregate, CodecError, Command, DecisionContext, DomainError, EventCodec, EventPayload,
-        StreamPrefix, Timestamp, UnexpectedEvent,
+        Aggregate, CodecError, Command, CommandBody, DecisionContext, DomainError, EventCodec,
+        EventPayload, StreamPrefix, Timestamp, UnexpectedEvent,
     };
     use serde::{Deserialize, Serialize};
     use uuid::Uuid;
@@ -683,6 +697,7 @@ mod lamp {
     pub(super) const CHANGES_A_FIELD_WHEN_ENCODING: u8 = 7;
     pub(super) const CANNOT_APPLY_WHAT_IT_DECIDES: u8 = 8;
     pub(super) const RECORDS_THE_CHANNEL_IN_CAPITALS: u8 = 9;
+    pub(super) const ENCODES_A_COMMAND_IT_CANNOT_READ: u8 = 10;
 
     #[derive(Default)]
     pub(super) struct Lamp<const DEFECT: u8> {
@@ -690,17 +705,24 @@ mod lamp {
         lit: bool,
     }
 
-    #[derive(Deserialize)]
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
     pub(super) struct InstallLamp {
         lamp_id: Uuid,
         watts: u16,
     }
 
-    #[derive(Deserialize)]
+    // The shape a defective encoder writes: the same command with a field left out.
+    #[derive(Serialize)]
+    struct InstallLampWithoutWatts {
+        lamp_id: Uuid,
+    }
+
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
     pub(super) struct Switch {
         lamp_id: Uuid,
     }
 
+    #[derive(Debug, PartialEq)]
     pub(super) enum LampCommand<const DEFECT: u8> {
         InstallLamp(InstallLamp),
         SwitchOn(Switch),
@@ -708,6 +730,8 @@ mod lamp {
     }
 
     impl<const DEFECT: u8> Command for LampCommand<DEFECT> {
+        const TYPE_NAMESPACE: &'static str = "Lighting.Commands";
+
         const COMMAND_TYPES: &'static [&'static str] = match DEFECT {
             LISTS_A_COMMAND_IT_CANNOT_READ => &["InstallLamp", "SwitchOn", "SwitchOff", "DimLamp"],
             _ => &["InstallLamp", "SwitchOn", "SwitchOff"],
@@ -728,7 +752,7 @@ mod lamp {
             }
         }
 
-        fn decode(command_type: &str, payload: &str) -> Result<Self, CodecError> {
+        fn decode(command_type: &str, payload: impl CommandBody) -> Result<Self, CodecError> {
             match command_type {
                 "InstallLamp" => decode_command(command_type, payload).map(Self::InstallLamp),
                 "SwitchOn" => decode_command(command_type, payload).map(Self::SwitchOn),
@@ -739,6 +763,20 @@ mod lamp {
                 _ => Err(CodecError::UnknownCommandType {
                     command_type: command_type.to_owned(),
                 }),
+            }
+        }
+
+        fn encode(&self) -> Result<String, CodecError> {
+            match self {
+                Self::InstallLamp(install) if DEFECT == ENCODES_A_COMMAND_IT_CANNOT_READ => {
+                    let shortened = InstallLampWithoutWatts {
+                        lamp_id: install.lamp_id,
+                    };
+                    encode_command("InstallLamp", &shortened)
+                }
+                Self::InstallLamp(install) => encode_command("InstallLamp", install),
+                Self::SwitchOn(switch) => encode_command("SwitchOn", switch),
+                Self::SwitchOff(switch) => encode_command("SwitchOff", switch),
             }
         }
     }

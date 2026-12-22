@@ -69,6 +69,8 @@ fn every_current_access_event_written_by_csharp_reencodes_to_the_same_json() {
         let rust = event.encode().unwrap();
 
         assert_eq!(parse(&rust), parse(&csharp), "{}", entry.file);
+        // A store that keeps JSON as text holds C#'s bytes exactly.
+        assert_eq!(kernel::as_system_text_json(&rust), csharp, "{}", entry.file);
         // These payloads hold no decimal and no text to escape, so the same JSON is also the same
         // bytes. That pins the field order C# writes, which a store keeping JSON as text would see.
         assert_eq!(rust, csharp, "{}", entry.file);
