@@ -1,10 +1,14 @@
 # Event Sourcing & CQRS: Rust Implementation
 
-A Rust implementation of the reference architecture from *Event Sourcing & CQRS: A Comprehensive
-and Practical Guide to Deeper Insights in Your Software Solutions* by Thomas Jaeger. The C#
-reference implementation is the original. This one follows the same patterns, writes the same
-event JSON, and runs on the same PostgreSQL and SQL Server schemas, the same KurrentDB streams
-and the same DynamoDB table, so the two can share a database.
+[![CI](https://github.com/ThomasJaeger/event-sourcing-cqrs-rs/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ThomasJaeger/event-sourcing-cqrs-rs/actions/workflows/ci.yml)
+
+A Rust implementation of the reference architecture from
+[*Event Sourcing & CQRS: A Comprehensive and Practical Guide to Deeper Insights in Your Software
+Solutions*](https://legacytomodern.com/event-sourcing-cqrs-book) by Thomas Jaeger. The
+[C# reference implementation](https://github.com/ThomasJaeger/event-sourcing-cqrs) is the
+original. This one follows the same patterns, writes the same event JSON, and runs on the same
+PostgreSQL and SQL Server schemas, the same KurrentDB streams and the same DynamoDB table, so the
+two can share a database.
 
 It is also meant as a target. Once event storming has uncovered a domain's events, commands,
 invariants and policies, [`docs/recipe.md`](docs/recipe.md) takes that model to running code on
@@ -78,6 +82,9 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all --check
 ```
+
+[CI](.github/workflows/ci.yml) runs the same three on every push and pull request. It does not run
+the programs under `tools/`, which compare this implementation with C#.
 
 Each database suite starts its own containers and removes them when it finishes. The event store's
 suite runs every check against a fresh database copied from a migrated template, and a read
@@ -250,8 +257,9 @@ docs/                       recipe, specification format, plan, ADRs
 
 ## Regenerating the wire fixtures
 
-The fixtures come from the C# implementation, never from hand edits. With the C# repository
-checked out next to this one, and the .NET 10 SDK installed:
+The fixtures come from the C# implementation, never from hand edits. With the
+[C# repository](https://github.com/ThomasJaeger/event-sourcing-cqrs) checked out next to this one,
+and the .NET 10 SDK installed:
 
 ```sh
 cd tools/csharp-wire-fixtures

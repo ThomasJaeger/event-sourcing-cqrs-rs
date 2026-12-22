@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # A runner builds once and is thrown away, so incremental state is never read back.
+  CARGO_INCREMENTAL: "0"
+  # The test binaries and the database images share one small disk. Line tables keep the file and
+  # line in a backtrace and leave out the rest of the debug information.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  lint:
+    name: Format and clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # rust-toolchain.toml names the compiler and its components.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - name: Build
+        run: cargo test --locked --workspace --no-run
+
+      # The suites start PostgreSQL, SQL Server, KurrentDB and LocalStack in containers.
+      # Without --no-fail-fast, one failing suite hides every suite after it.
+      - name: Test
+        run: cargo test --locked --workspace --no-fail-fast
+
+      - name: Disk left
+        if: always()
+        run: df -h /
